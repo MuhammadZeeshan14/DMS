@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Support\UserDataScope;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,6 +21,17 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        View::composer('layouts.app', function ($view) {
+            if (!auth()->check() || array_key_exists('sidebarFolders', $view->getData())) {
+                return;
+            }
+            $view->with(
+                'sidebarFolders',
+                UserDataScope::rootFolders()
+                    ->select('id', 'name', 'color')
+                    ->limit(20)
+                    ->get()
+            );
+        });
     }
 }

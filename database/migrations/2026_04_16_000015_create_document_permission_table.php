@@ -15,7 +15,10 @@ return new class extends Migration
             $table->id();
             $table->foreignId('file_id')->constrained('files')->cascadeOnDelete();
             $table->foreignId('employee_id')->constrained('employees')->cascadeOnDelete();
-            $table->string('permission');
+            $table->enum('permission', ['view', 'download', 'edit', 'admin'])->default('view');
+            $table->foreignId('granted_by')->nullable()->constrained('employees')->nullOnDelete();
+            $table->timestamp('granted_at')->nullable();
+            $table->unique(['file_id', 'employee_id']);       // one permission row per file/employee
         });
     }
 

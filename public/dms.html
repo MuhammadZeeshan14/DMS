@@ -1,0 +1,1220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMS Pro — Document Management System</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=Playfair+Display:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0a0c10; --surface: #111318; --surface2: #181c24; --surface3: #1e2330;
+  --border: #252b38; --border2: #2e3545;
+  --accent: #3b7fff; --accent-glow: rgba(59,127,255,.18); --accent2: #00d4aa; --accent3: #ff6b6b; --accent4: #f59e0b;
+  --text: #e8eaf0; --muted: #6b7590; --muted2: #4a5168;
+  --font-head: 'Playfair Display', serif; --font-body: 'DM Sans', sans-serif; --font-mono: 'JetBrains Mono', monospace;
+  --radius: 10px; --radius-lg: 16px;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body { font-family: var(--font-body); background: var(--bg); color: var(--text); min-height: 100vh; display: flex; overflow: hidden; font-size: 13.5px; }
+
+/* ─── Sidebar ─────────────────────────────────────────────────────────── */
+.sidebar {
+  width: 240px; background: var(--surface); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; height: 100vh; flex-shrink: 0;
+  position: relative; z-index: 10;
+}
+.sidebar::after { content:''; position:absolute; inset:0; background:linear-gradient(180deg,rgba(59,127,255,.03) 0%,transparent 50%); pointer-events:none; }
+.brand { padding: 22px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; }
+.brand-logo { width: 36px; height: 36px; background: linear-gradient(135deg, var(--accent), #6366f1); border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 15px; color: #fff; flex-shrink: 0; box-shadow: 0 4px 16px rgba(59,127,255,.4); }
+.brand-name { font-family: var(--font-head); font-size: 16px; color: var(--text); line-height: 1.2; }
+.brand-sub { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin-top: 1px; }
+.nav-section { padding: 20px 12px 6px; font-size: 10px; font-weight: 600; color: var(--muted2); text-transform: uppercase; letter-spacing: .1em; }
+.nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 16px; margin: 1px 8px; border-radius: 8px; cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 500; transition: all .15s; position: relative; }
+.nav-item:hover { background: var(--surface2); color: var(--text); }
+.nav-item.active { background: rgba(59,127,255,.12); color: var(--accent); }
+.nav-item.active::before { content:''; position:absolute; left:-8px; top:50%; transform:translateY(-50%); width:3px; height:20px; background:var(--accent); border-radius:0 3px 3px 0; }
+.nav-item svg { width: 16px; height: 16px; flex-shrink: 0; opacity: .8; }
+.nav-item.active svg { opacity: 1; }
+.nav-badge { margin-left: auto; font-size: 10px; padding: 2px 7px; border-radius: 99px; background: rgba(59,127,255,.2); color: var(--accent); font-family: var(--font-mono); }
+.sidebar-divider { height: 1px; background: var(--border); margin: 8px 16px; }
+.sidebar-footer { margin-top: auto; padding: 16px; border-top: 1px solid var(--border); }
+.user-pill { display: flex; align-items: center; gap: 10px; padding: 10px; background: var(--surface2); border-radius: var(--radius); border: 1px solid var(--border); cursor: pointer; }
+.user-pill:hover { border-color: var(--border2); }
+.avatar { width: 32px; height: 32px; border-radius: 8px; background: linear-gradient(135deg, var(--accent), #6366f1); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; flex-shrink: 0; }
+.user-name { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.user-role { font-size: 10.5px; color: var(--muted); margin-top: 1px; }
+.online-dot { width: 7px; height: 7px; background: var(--accent2); border-radius: 50%; margin-left: auto; box-shadow: 0 0 6px var(--accent2); }
+
+/* ─── Main ────────────────────────────────────────────────────────────── */
+.main { flex: 1; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+.topbar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 28px; height: 58px; display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
+.page-title { font-family: var(--font-head); font-size: 18px; color: var(--text); flex: 1; }
+.page-title span { color: var(--accent); }
+.search-wrap { position: relative; }
+.search-wrap svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); width: 14px; height: 14px; }
+.search-wrap input { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px 8px 34px; font-size: 12.5px; color: var(--text); font-family: var(--font-body); outline: none; width: 200px; transition: border-color .15s; }
+.search-wrap input:focus { border-color: var(--accent); }
+.search-wrap input::placeholder { color: var(--muted); }
+.topbar-btn { width: 34px; height: 34px; border-radius: 8px; background: var(--surface2); border: 1px solid var(--border); color: var(--muted); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all .15s; }
+.topbar-btn:hover { border-color: var(--accent); color: var(--accent); }
+.topbar-btn svg { width: 16px; height: 16px; }
+
+/* Screen nav */
+.screen-nav { background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 28px; display: flex; gap: 2px; flex-shrink: 0; }
+.snav-btn { padding: 11px 14px; border: none; background: transparent; font-size: 12.5px; font-weight: 500; color: var(--muted); cursor: pointer; font-family: var(--font-body); border-bottom: 2px solid transparent; transition: all .15s; white-space: nowrap; }
+.snav-btn:hover { color: var(--text); }
+.snav-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* Content */
+.content { flex: 1; overflow-y: auto; padding: 28px; }
+.content::-webkit-scrollbar { width: 4px; } .content::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+.screen { display: none; animation: fadeIn .2s ease; }
+.screen.active { display: block; }
+@keyframes fadeIn { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:translateY(0)} }
+
+/* ─── Stat cards ─────────────────────────────────────────────────────── */
+.stats-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 16px; margin-bottom: 28px; }
+.stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px; position: relative; overflow: hidden; cursor: pointer; transition: border-color .2s, transform .2s; }
+.stat-card:hover { border-color: var(--border2); transform: translateY(-1px); }
+.stat-card::before { content:''; position:absolute; top:-40px; right:-40px; width:100px; height:100px; border-radius:50%; opacity:.06; }
+.stat-card.blue::before { background: var(--accent); } .stat-card.green::before { background: var(--accent2); }
+.stat-card.red::before { background: var(--accent3); } .stat-card.yellow::before { background: var(--accent4); }
+.stat-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; margin-bottom: 14px; }
+.stat-icon.blue  { background: rgba(59,127,255,.15);  color: var(--accent); }
+.stat-icon.green { background: rgba(0,212,170,.15);   color: var(--accent2); }
+.stat-icon.red   { background: rgba(255,107,107,.15); color: var(--accent3); }
+.stat-icon.yel   { background: rgba(245,158,11,.15);  color: var(--accent4); }
+.stat-icon svg { width: 20px; height: 20px; }
+.stat-num { font-size: 28px; font-weight: 700; color: var(--text); font-family: var(--font-mono); line-height: 1; }
+.stat-label { font-size: 12px; color: var(--muted); margin-top: 5px; }
+.stat-trend { font-size: 11px; margin-top: 8px; display: flex; align-items: center; gap: 4px; }
+.stat-trend.up { color: var(--accent2); } .stat-trend.down { color: var(--accent3); }
+
+/* ─── Section header ─────────────────────────────────────────────────── */
+.sec-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.sec-title { font-size: 14px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 8px; }
+.sec-title .dot { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+
+/* ─── Buttons ────────────────────────────────────────────────────────── */
+.btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 16px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; border: none; font-family: var(--font-body); transition: all .15s; letter-spacing: .01em; white-space: nowrap; }
+.btn-primary { background: var(--accent); color: #fff; box-shadow: 0 2px 12px rgba(59,127,255,.3); }
+.btn-primary:hover { background: #5590ff; box-shadow: 0 4px 20px rgba(59,127,255,.45); transform: translateY(-1px); }
+.btn-outline { background: transparent; color: var(--muted); border: 1px solid var(--border2); }
+.btn-outline:hover { border-color: var(--accent); color: var(--accent); background: rgba(59,127,255,.06); }
+.btn-ghost { background: transparent; color: var(--muted); border: none; padding: 6px 10px; }
+.btn-ghost:hover { color: var(--text); }
+.btn-danger { background: rgba(255,107,107,.15); color: var(--accent3); border: 1px solid rgba(255,107,107,.3); }
+.btn-danger:hover { background: rgba(255,107,107,.25); }
+.btn-sm { padding: 6px 12px; font-size: 12px; }
+.btn svg { width: 14px; height: 14px; }
+
+/* ─── Form controls ──────────────────────────────────────────────────── */
+.form-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; margin-bottom: 24px; }
+.form-card-header { padding: 18px 24px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+.form-card-title { font-size: 14px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 10px; }
+.form-card-title .step-badge { font-family: var(--font-mono); font-size: 10px; padding: 3px 8px; background: rgba(59,127,255,.15); color: var(--accent); border-radius: 4px; }
+.form-card-body { padding: 24px; }
+.form-row { display: grid; gap: 18px; margin-bottom: 18px; }
+.form-row.cols-2 { grid-template-columns: 1fr 1fr; }
+.form-row.cols-3 { grid-template-columns: 1fr 1fr 1fr; }
+.form-row.cols-4 { grid-template-columns: 1fr 1fr 1fr 1fr; }
+.form-row.single { grid-template-columns: 1fr; }
+.form-group { display: flex; flex-direction: column; gap: 7px; }
+.form-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; display: flex; align-items: center; gap: 5px; }
+.form-label .req { color: var(--accent3); }
+.form-label .hint { font-size: 10px; font-weight: 400; color: var(--muted2); text-transform: none; letter-spacing: 0; margin-left: 4px; }
+.form-control { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 13px; font-size: 13px; color: var(--text); font-family: var(--font-body); outline: none; transition: border-color .15s, box-shadow .15s; }
+.form-control:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(59,127,255,.1); }
+.form-control::placeholder { color: var(--muted2); }
+.form-control:disabled { opacity: .5; cursor: not-allowed; }
+select.form-control { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%236b7590' d='M6 8L1 3h10z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px; }
+textarea.form-control { resize: vertical; min-height: 80px; }
+.form-note { font-size: 11px; color: var(--muted2); margin-top: 3px; }
+.form-note.ok { color: var(--accent2); }
+.form-note.err { color: var(--accent3); }
+
+/* Field status badges */
+.field-status { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; padding: 2px 8px; border-radius: 4px; font-family: var(--font-mono); }
+.fs-exists { background: rgba(0,212,170,.1); color: var(--accent2); }
+.fs-add { background: rgba(245,158,11,.1); color: var(--accent4); }
+.fs-auto { background: rgba(59,127,255,.1); color: var(--accent); }
+.fs-hidden { background: rgba(107,117,144,.1); color: var(--muted); }
+
+/* Wizard steps */
+.wizard-steps { display: flex; gap: 0; margin-bottom: 24px; }
+.wizard-step { flex: 1; display: flex; flex-direction: column; position: relative; }
+.wizard-step:not(:last-child)::after { content:''; position:absolute; top:16px; left:calc(50% + 16px); right:calc(-50% + 16px); height:1px; background:var(--border2); z-index:0; }
+.ws-dot { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; font-family: var(--font-mono); margin: 0 auto 8px; position: relative; z-index: 1; transition: all .3s; }
+.ws-dot.done  { background: var(--accent2); color: #0a0c10; }
+.ws-dot.active{ background: var(--accent); color: #fff; box-shadow: 0 0 0 4px rgba(59,127,255,.2); }
+.ws-dot.pending{ background: var(--surface2); color: var(--muted); border: 1px solid var(--border2); }
+.ws-label { font-size: 11px; font-weight: 500; color: var(--muted); text-align: center; }
+.ws-label.active { color: var(--accent); }
+.ws-label.done   { color: var(--accent2); }
+
+/* Repeatable section */
+.repeat-section { background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; position: relative; }
+.repeat-remove { position: absolute; top: 12px; right: 12px; width: 24px; height: 24px; border-radius: 6px; background: rgba(255,107,107,.12); border: none; color: var(--accent3); cursor: pointer; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+.repeat-remove:hover { background: rgba(255,107,107,.25); }
+.add-row-btn { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1.5px dashed var(--border2); border-radius: 8px; background: transparent; color: var(--muted); font-size: 13px; font-family: var(--font-body); cursor: pointer; width: 100%; justify-content: center; transition: all .15s; margin-top: 8px; }
+.add-row-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(59,127,255,.04); }
+
+/* Checkbox group */
+.checkbox-grid { display: grid; grid-template-columns: repeat(2,1fr); gap: 8px; }
+.checkbox-item { display: flex; align-items: center; gap: 9px; padding: 10px 13px; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; transition: border-color .15s; }
+.checkbox-item:hover { border-color: var(--border2); }
+.checkbox-item input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); flex-shrink: 0; cursor: pointer; }
+.checkbox-item label { font-size: 12.5px; color: var(--muted); cursor: pointer; line-height: 1.3; }
+.checkbox-item label strong { display: block; color: var(--text); font-size: 12px; font-weight: 600; }
+.checkbox-item label span { font-size: 10.5px; color: var(--muted2); }
+.checkbox-item input:checked + label { color: var(--text); }
+.checkbox-item:has(input:checked) { border-color: var(--accent); background: rgba(59,127,255,.06); }
+
+/* Data scope select for permissions */
+.perm-row { display: flex; align-items: center; gap: 10px; }
+.perm-row .form-control { flex-shrink: 0; width: 130px; }
+
+/* File drop zone */
+.drop-zone { border: 2px dashed var(--border2); border-radius: var(--radius-lg); padding: 40px 28px; text-align: center; cursor: pointer; transition: all .2s; background: var(--surface2); position: relative; }
+.drop-zone:hover, .drop-zone.dragover { border-color: var(--accent); background: rgba(59,127,255,.05); }
+.drop-zone-icon { font-size: 36px; margin-bottom: 12px; }
+.drop-zone-title { font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 5px; }
+.drop-zone-sub { font-size: 12px; color: var(--muted); }
+.drop-zone-types { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+.type-chip { font-size: 10px; padding: 3px 8px; border-radius: 4px; background: var(--surface3); color: var(--muted); font-family: var(--font-mono); border: 1px solid var(--border2); }
+.drop-zone input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.file-selected { background: var(--surface2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 14px 16px; display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.file-selected-icon { font-size: 28px; }
+.file-selected-info { flex: 1; }
+.file-selected-name { font-size: 13px; font-weight: 600; color: var(--text); }
+.file-selected-size { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+/* Table */
+.dms-table { width: 100%; border-collapse: collapse; }
+.dms-table th { padding: 10px 14px; font-size: 10.5px; font-weight: 700; color: var(--muted2); text-transform: uppercase; letter-spacing: .06em; background: var(--surface2); border-bottom: 1px solid var(--border); text-align: left; }
+.dms-table td { padding: 12px 14px; border-bottom: 1px solid var(--border); font-size: 13px; vertical-align: middle; }
+.dms-table tbody tr { transition: background .1s; }
+.dms-table tbody tr:hover td { background: rgba(255,255,255,.02); }
+.dms-table tbody tr:last-child td { border-bottom: none; }
+
+/* Badges */
+.badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; padding: 3px 9px; border-radius: 99px; font-weight: 600; font-family: var(--font-mono); }
+.badge-pdf   { background: rgba(255,107,107,.12); color: var(--accent3); }
+.badge-docx  { background: rgba(59,127,255,.12);  color: var(--accent); }
+.badge-xlsx  { background: rgba(0,212,170,.12);   color: var(--accent2); }
+.badge-img   { background: rgba(245,158,11,.12);  color: var(--accent4); }
+.badge-clean { background: rgba(0,212,170,.12);   color: var(--accent2); }
+.badge-pending{ background: rgba(245,158,11,.12); color: var(--accent4); }
+.badge-infected{ background: rgba(255,107,107,.12); color: var(--accent3); }
+.badge-admin { background: rgba(255,107,107,.12); color: var(--accent3); }
+.badge-manager{ background: rgba(59,127,255,.12); color: var(--accent); }
+.badge-viewer{ background: rgba(107,117,144,.12); color: var(--muted); }
+
+/* File icon */
+.file-icon { width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+
+/* Empty state */
+.empty { text-align: center; padding: 60px 24px; }
+.empty-icon { font-size: 48px; margin-bottom: 14px; opacity: .3; }
+.empty-title { font-size: 15px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.empty-sub { font-size: 13px; color: var(--muted2); }
+
+/* Alert */
+.alert { border-radius: var(--radius); padding: 12px 16px; font-size: 13px; display: flex; align-items: flex-start; gap: 10px; margin-bottom: 18px; }
+.alert-success { background: rgba(0,212,170,.1); border: 1px solid rgba(0,212,170,.25); color: var(--accent2); }
+.alert-error   { background: rgba(255,107,107,.1); border: 1px solid rgba(255,107,107,.25); color: var(--accent3); }
+.alert-info    { background: rgba(59,127,255,.1); border: 1px solid rgba(59,127,255,.25); color: var(--accent); }
+.alert-warning { background: rgba(245,158,11,.1); border: 1px solid rgba(245,158,11,.25); color: var(--accent4); }
+
+/* Progress bar */
+.progress-wrap { background: var(--surface2); border-radius: 99px; height: 6px; overflow: hidden; }
+.progress-bar  { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); border-radius: 99px; transition: width .4s ease; }
+
+/* Tag input */
+.tag-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; min-height: 40px; cursor: text; }
+.tag-item { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; padding: 3px 8px; background: rgba(59,127,255,.15); color: var(--accent); border-radius: 4px; }
+.tag-item .tag-x { cursor: pointer; opacity: .7; font-size: 12px; line-height: 1; }
+.tag-item .tag-x:hover { opacity: 1; }
+.tag-input { border: none; background: transparent; color: var(--text); font-size: 13px; outline: none; min-width: 80px; font-family: var(--font-body); padding: 2px 4px; }
+
+/* Search filters */
+.search-filters { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 22px; margin-bottom: 20px; }
+.filter-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 14px; }
+.filter-grid.four { grid-template-columns: repeat(4,1fr); }
+.filter-actions { display: flex; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+
+/* Document list */
+.doc-list { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.doc-list-header { padding: 14px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+.doc-count { font-size: 12px; color: var(--muted); font-family: var(--font-mono); }
+.doc-sort { display: flex; gap: 6px; }
+.sort-btn { padding: 5px 10px; border-radius: 6px; background: transparent; border: 1px solid var(--border); color: var(--muted); font-size: 11.5px; cursor: pointer; font-family: var(--font-body); transition: all .15s; }
+.sort-btn.active, .sort-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(59,127,255,.06); }
+
+/* Toast */
+.toast-container { position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; }
+.toast { background: var(--surface2); border: 1px solid var(--border2); border-radius: 10px; padding: 14px 18px; font-size: 13px; display: flex; align-items: center; gap: 10px; min-width: 280px; box-shadow: 0 8px 32px rgba(0,0,0,.4); animation: slideIn .25s ease; }
+.toast.success { border-left: 3px solid var(--accent2); }
+.toast.error   { border-left: 3px solid var(--accent3); }
+.toast.info    { border-left: 3px solid var(--accent); }
+@keyframes slideIn { from{transform:translateX(100%);opacity:0} to{transform:translateX(0);opacity:1} }
+@keyframes slideOut{ to{transform:translateX(110%);opacity:0} }
+
+/* Folder grid */
+.folder-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; margin-bottom: 24px; }
+.folder-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px; cursor: pointer; transition: all .18s; }
+.folder-card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: 0 4px 24px rgba(59,127,255,.12); }
+.folder-card-icon { font-size: 28px; margin-bottom: 10px; }
+.folder-card-name { font-size: 13.5px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+.folder-card-meta { font-size: 11px; color: var(--muted); }
+.folder-card-scope { font-size: 10px; margin-top: 8px; font-family: var(--font-mono); }
+
+/* Activity feed */
+.activity-item { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.activity-item:last-child { border-bottom: none; }
+.activity-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-top: 5px; }
+.activity-text { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.activity-text strong { color: var(--text); font-weight: 600; }
+.activity-time { font-size: 11px; color: var(--muted2); margin-top: 3px; font-family: var(--font-mono); }
+
+/* Modal */
+.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.7); z-index: 500; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity .2s; backdrop-filter: blur(4px); }
+.modal-overlay.open { opacity: 1; pointer-events: all; }
+.modal { background: var(--surface); border: 1px solid var(--border2); border-radius: 16px; width: 560px; max-width: 95vw; max-height: 90vh; overflow-y: auto; box-shadow: 0 24px 64px rgba(0,0,0,.5); transform: scale(.96); transition: transform .2s; }
+.modal-overlay.open .modal { transform: scale(1); }
+.modal::-webkit-scrollbar { width: 3px; } .modal::-webkit-scrollbar-thumb { background: var(--border2); }
+.modal-hdr { padding: 22px 24px 0; display: flex; align-items: center; justify-content: space-between; }
+.modal-title { font-size: 15px; font-weight: 700; color: var(--text); font-family: var(--font-head); }
+.modal-close { width: 28px; height: 28px; background: var(--surface2); border: none; border-radius: 7px; color: var(--muted); cursor: pointer; font-size: 16px; display: flex; align-items: center; justify-content: center; transition: all .15s; }
+.modal-close:hover { color: var(--accent3); }
+.modal-body { padding: 22px 24px 24px; }
+.modal-footer { padding: 0 24px 22px; display: flex; gap: 10px; justify-content: flex-end; border-top: 1px solid var(--border); padding-top: 18px; margin-top: 4px; }
+</style>
+</head>
+<body>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- ══════════════════ SIDEBAR ══════════════════════════════════════════════ -->
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-logo">D</div>
+    <div><div class="brand-name">DMS Pro</div><div class="brand-sub">Document Control</div></div>
+  </div>
+
+  <div class="nav-section">Main</div>
+  <div class="nav-item active" onclick="showScreen('dashboard',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+    Dashboard
+  </div>
+  <div class="nav-item" onclick="showScreen('documents',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+    All Documents <span class="nav-badge">142</span>
+  </div>
+  <div class="nav-item" onclick="showScreen('folders',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+    Folders
+  </div>
+
+  <div class="sidebar-divider"></div>
+  <div class="nav-section">Forms</div>
+  <div class="nav-item" onclick="showScreen('form-org',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20v-1a8 8 0 0116 0v1"/></svg>
+    Organization Setup
+  </div>
+  <div class="nav-item" onclick="showScreen('form-employee',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
+    Add Employee
+  </div>
+  <div class="nav-item" onclick="showScreen('form-upload',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    Upload Document
+  </div>
+
+  <div class="sidebar-divider"></div>
+  <div class="nav-section">Search</div>
+  <div class="nav-item" onclick="showScreen('search-basic',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+    Basic Search
+  </div>
+  <div class="nav-item" onclick="showScreen('search-advanced',this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/><line x1="11" y1="8" x2="11" y2="14"/></svg>
+    Advanced Search
+  </div>
+
+  <div class="sidebar-footer">
+    <div class="user-pill">
+      <div class="avatar">SA</div>
+      <div><div class="user-name">System Admin</div><div class="user-role">Administrator</div></div>
+      <div class="online-dot"></div>
+    </div>
+  </div>
+</aside>
+
+<!-- ══════════════════ MAIN ════════════════════════════════════════════════ -->
+<div class="main">
+  <div class="topbar">
+    <div class="page-title" id="pageTitle">Dashboard <span>Overview</span></div>
+    <div class="search-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input type="text" placeholder="Quick search…">
+    </div>
+    <div class="topbar-btn" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg></div>
+    <div class="topbar-btn" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg></div>
+  </div>
+
+  <div class="screen-nav">
+    <button class="snav-btn active" onclick="showScreen('dashboard',null,this)">Dashboard</button>
+    <button class="snav-btn" onclick="showScreen('form-org',null,this)">Form 1: Organization</button>
+    <button class="snav-btn" onclick="showScreen('form-employee',null,this)">Form 2: Employee</button>
+    <button class="snav-btn" onclick="showScreen('form-upload',null,this)">Form 3: Upload</button>
+    <button class="snav-btn" onclick="showScreen('search-basic',null,this)">Basic Search</button>
+    <button class="snav-btn" onclick="showScreen('search-advanced',null,this)">Advanced Search</button>
+    <button class="snav-btn" onclick="showScreen('documents',null,this)">Documents</button>
+    <button class="snav-btn" onclick="showScreen('folders',null,this)">Folders</button>
+  </div>
+
+  <div class="content">
+
+    <!-- ═══ DASHBOARD ══════════════════════════════════════════════════════ -->
+    <div class="screen active" id="screen-dashboard">
+      <div class="stats-grid">
+        <div class="stat-card blue">
+          <div class="stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></div>
+          <div class="stat-num">142</div><div class="stat-label">Total Documents</div>
+          <div class="stat-trend up">↑ 12% this month</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg></div>
+          <div class="stat-num">24</div><div class="stat-label">Active Folders</div>
+          <div class="stat-trend up">↑ 3 new this week</div>
+        </div>
+        <div class="stat-card yellow">
+          <div class="stat-icon yel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg></div>
+          <div class="stat-num">18</div><div class="stat-label">Active Employees</div>
+          <div class="stat-trend up">↑ 2 added recently</div>
+        </div>
+        <div class="stat-card red">
+          <div class="stat-icon red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+          <div class="stat-num">7</div><div class="stat-label">Uploads Today</div>
+          <div class="stat-trend down">↓ 2 pending scan</div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 340px;gap:20px">
+        <div>
+          <div class="sec-hdr"><div class="sec-title"><span class="dot"></span>Recent Documents</div><button class="btn btn-outline btn-sm" onclick="showScreen('documents')">View All</button></div>
+          <div class="doc-list">
+            <table class="dms-table">
+              <thead><tr><th>Name</th><th>Type</th><th>Folder</th><th>Size</th><th>Scan</th><th>Uploaded</th></tr></thead>
+              <tbody id="recentDocsBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <div class="sec-hdr"><div class="sec-title"><span class="dot"></span>Activity Log</div></div>
+          <div class="form-card" style="margin-bottom:0">
+            <div class="form-card-body" style="padding:16px">
+              <div id="activityFeed"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ FORM 1: ORGANIZATION ══════════════════════════════════════════ -->
+    <div class="screen" id="screen-form-org">
+      <div class="wizard-steps" id="orgWizard">
+        <div class="wizard-step"><div class="ws-dot active" id="wd1">1</div><div class="ws-label active" id="wl1">Organization</div></div>
+        <div class="wizard-step"><div class="ws-dot pending" id="wd2">2</div><div class="ws-label" id="wl2">Company</div></div>
+        <div class="wizard-step"><div class="ws-dot pending" id="wd3">3</div><div class="ws-label" id="wl3">Office</div></div>
+        <div class="wizard-step"><div class="ws-dot pending" id="wd4">4</div><div class="ws-label" id="wl4">Department</div></div>
+        <div class="wizard-step"><div class="ws-dot pending" id="wd5">5</div><div class="ws-label" id="wl5">Sub-Dept</div></div>
+      </div>
+
+      <!-- Step 1: Organization -->
+      <div id="orgStep1">
+        <div class="form-card">
+          <div class="form-card-header">
+            <div class="form-card-title"><span class="step-badge">STEP 1</span>Organization Details <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px">table: organizations</span></div>
+          </div>
+          <div class="form-card-body">
+            <div class="alert alert-info"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>Create the top-level organization. Companies, offices, and departments will be nested beneath it.</div>
+            <div class="form-row cols-2">
+              <div class="form-group">
+                <div class="form-label">Organization Name <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div>
+                <input class="form-control" placeholder="e.g. Bank of Khyber" id="orgName">
+              </div>
+              <div class="form-group">
+                <div class="form-label">Org Code <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div>
+                <input class="form-control" placeholder="e.g. ORG-001" id="orgCode" oninput="checkCode(this,'orgCodeStatus')">
+                <div class="form-note" id="orgCodeStatus"></div>
+              </div>
+            </div>
+            <div class="form-row cols-2">
+              <div class="form-group">
+                <div class="form-label">Country / Region <span class="field-status fs-exists">✓ DB</span></div>
+                <input class="form-control" placeholder="e.g. Pakistan">
+              </div>
+              <div class="form-group">
+                <div class="form-label">Industry <span class="field-status fs-exists">✓ DB</span></div>
+                <select class="form-control">
+                  <option value="">-- Select Industry --</option>
+                  <option>Banking & Finance</option><option>Technology</option><option>Healthcare</option>
+                  <option>Education</option><option>Government</option><option>Manufacturing</option><option>Other</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row single">
+              <div class="form-group">
+                <div class="form-label">Description <span class="field-status fs-exists">✓ DB</span></div>
+                <textarea class="form-control" placeholder="Brief description of the organization…" rows="2"></textarea>
+              </div>
+            </div>
+            <div class="form-row single">
+              <div class="form-group">
+                <div class="form-label">Organization Logo <span class="field-status fs-exists">✓ DB</span></div>
+                <input class="form-control" type="file" accept="image/*" style="padding:7px">
+                <div class="form-note">PNG/JPG, max 2MB. Stored as path in logo_path column.</div>
+              </div>
+            </div>
+            <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px 14px;font-size:12px;color:var(--muted);margin-top:4px">
+              <strong style="color:var(--muted2);display:block;margin-bottom:6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em">Auto / System Fields (never shown on form)</strong>
+              <div style="display:flex;gap:16px;flex-wrap:wrap">
+                <span><span class="field-status fs-auto">auto</span> id — PK</span>
+                <span><span class="field-status fs-auto">auto</span> created_at</span>
+                <span><span class="field-status fs-auto">auto</span> updated_at</span>
+                <span><span class="field-status fs-hidden">hidden</span> is_active = true</span>
+                <span><span class="field-status fs-hidden">hidden</span> is_deleted = false</span>
+                <span><span class="field-status fs-hidden">hidden</span> created_by → employees.id</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px">
+          <button class="btn btn-outline" onclick="showScreen('dashboard')">Cancel</button>
+          <button class="btn btn-primary" onclick="nextOrgStep(2)">Next: Add Company →</button>
+        </div>
+      </div>
+
+      <!-- Step 2: Company -->
+      <div id="orgStep2" style="display:none">
+        <div class="form-card">
+          <div class="form-card-header">
+            <div class="form-card-title"><span class="step-badge">STEP 2</span>Company Details <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px">table: companies</span></div>
+            <button class="btn btn-outline btn-sm" onclick="addCompanyRow()">+ Add Another Company</button>
+          </div>
+          <div class="form-card-body">
+            <div id="companyRows">
+              <div class="repeat-section" id="comp-0">
+                <button class="repeat-remove" onclick="removeRow(this)" title="Remove">×</button>
+                <div style="font-size:11px;font-weight:600;color:var(--accent);margin-bottom:12px;font-family:var(--font-mono)">COMPANY #1</div>
+                <div class="form-row cols-3">
+                  <div class="form-group"><div class="form-label">Company Name <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" placeholder="Head Company"></div>
+                  <div class="form-group"><div class="form-label">Company Code <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" placeholder="COMP-001"></div>
+                  <div class="form-group"><div class="form-label">Email <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" type="email" placeholder="company@example.com"></div>
+                </div>
+                <div class="form-row cols-2">
+                  <div class="form-group"><div class="form-label">Phone <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" placeholder="+92 21 1234567"></div>
+                  <div class="form-group"><div class="form-label">Address <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" placeholder="Physical address"></div>
+                </div>
+              </div>
+            </div>
+            <div style="font-size:11px;color:var(--muted2);padding:6px 0">Organization ID is auto-linked from Step 1 → <code style="color:var(--accent);font-size:11px">FK: organization_id</code></div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between">
+          <button class="btn btn-outline" onclick="nextOrgStep(1)">← Back</button>
+          <button class="btn btn-primary" onclick="nextOrgStep(3)">Next: Add Offices →</button>
+        </div>
+      </div>
+
+      <!-- Step 3: Office -->
+      <div id="orgStep3" style="display:none">
+        <div class="form-card">
+          <div class="form-card-header">
+            <div class="form-card-title"><span class="step-badge">STEP 3</span>Offices <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px">table: offices</span></div>
+            <button class="btn btn-outline btn-sm" onclick="addOfficeRow()">+ Add Office</button>
+          </div>
+          <div class="form-card-body">
+            <div id="officeRows">
+              <div class="repeat-section">
+                <button class="repeat-remove" onclick="removeRow(this)">×</button>
+                <div style="font-size:11px;font-weight:600;color:var(--accent);margin-bottom:12px;font-family:var(--font-mono)">OFFICE #1</div>
+                <div class="form-row cols-2">
+                  <div class="form-group"><div class="form-label">Office Name <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" placeholder="Main Office"></div>
+                  <div class="form-group"><div class="form-label">Location <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" placeholder="Karachi, Pakistan"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between">
+          <button class="btn btn-outline" onclick="nextOrgStep(2)">← Back</button>
+          <button class="btn btn-primary" onclick="nextOrgStep(4)">Next: Departments →</button>
+        </div>
+      </div>
+
+      <!-- Step 4: Department -->
+      <div id="orgStep4" style="display:none">
+        <div class="form-card">
+          <div class="form-card-header">
+            <div class="form-card-title"><span class="step-badge">STEP 4</span>Departments <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px">table: departments</span></div>
+            <button class="btn btn-outline btn-sm" onclick="addDeptRow()">+ Add Department</button>
+          </div>
+          <div class="form-card-body">
+            <div id="deptRows">
+              <div class="repeat-section">
+                <button class="repeat-remove" onclick="removeRow(this)">×</button>
+                <div class="form-row single"><div class="form-group"><div class="form-label">Department Name <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" placeholder="Administration"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between">
+          <button class="btn btn-outline" onclick="nextOrgStep(3)">← Back</button>
+          <button class="btn btn-primary" onclick="nextOrgStep(5)">Next: Sub-Departments →</button>
+        </div>
+      </div>
+
+      <!-- Step 5: Sub-Department -->
+      <div id="orgStep5" style="display:none">
+        <div class="form-card">
+          <div class="form-card-header">
+            <div class="form-card-title"><span class="step-badge">STEP 5</span>Sub-Departments <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px">table: sub_departments</span></div>
+            <button class="btn btn-outline btn-sm" onclick="addSubDeptRow()">+ Add Sub-Dept</button>
+          </div>
+          <div class="form-card-body">
+            <div id="subDeptRows">
+              <div class="repeat-section">
+                <button class="repeat-remove" onclick="removeRow(this)">×</button>
+                <div class="form-row cols-2">
+                  <div class="form-group"><div class="form-label">Sub-Dept Name <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" placeholder="IT Department"></div>
+                  <div class="form-group"><div class="form-label">Parent Department <span class="req">★</span></div>
+                    <select class="form-control"><option>Administration</option><option>Finance</option><option>HR</option></select>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between">
+          <button class="btn btn-outline" onclick="nextOrgStep(4)">← Back</button>
+          <button class="btn btn-primary" onclick="submitOrg()">✓ Save Organization Hierarchy</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ FORM 2: EMPLOYEE ══════════════════════════════════════════════ -->
+    <div class="screen" id="screen-form-employee">
+      <!-- Section 1 -->
+      <div class="form-card">
+        <div class="form-card-header"><div class="form-card-title"><span class="step-badge">SECTION 1</span>Employee Details <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px">table: employees</span></div></div>
+        <div class="form-card-body">
+          <div class="form-row cols-3">
+            <div class="form-group"><div class="form-label">Full Name <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" placeholder="Muhammad Yasir"></div>
+            <div class="form-group"><div class="form-label">Work Email <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" type="email" placeholder="m.yasir@company.com"></div>
+            <div class="form-group"><div class="form-label">Designation <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" placeholder="Senior Manager"></div>
+          </div>
+          <div class="form-row cols-4">
+            <div class="form-group"><div class="form-label">Phone <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" placeholder="+92 300 0000000"></div>
+            <div class="form-group"><div class="form-label">Joining Date <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" type="date"></div>
+            <div class="form-group"><div class="form-label">Employment Status <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div>
+              <select class="form-control"><option value="active">Active</option><option value="on_leave">On Leave</option><option value="suspended">Suspended</option><option value="terminated">Terminated</option></select>
+            </div>
+            <div class="form-group"><div class="form-label">Profile Photo <span class="field-status fs-exists">✓ DB</span></div><input class="form-control" type="file" accept="image/*" style="padding:7px"></div>
+          </div>
+          <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px 14px;font-size:12px;color:var(--muted)">
+            <strong style="color:var(--muted2);display:block;margin-bottom:6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em">Auto-Generated / Hidden Fields</strong>
+            <div style="display:flex;gap:16px;flex-wrap:wrap">
+              <span><span class="field-status fs-auto">auto</span> employee_code = EMP-XXXX</span>
+              <span><span class="field-status fs-hidden">hidden</span> password (bcrypt hashed)</span>
+              <span><span class="field-status fs-hidden">hidden</span> is_active = true</span>
+              <span><span class="field-status fs-hidden">hidden</span> is_deleted = false</span>
+              <span><span class="field-status fs-hidden">hidden</span> last_login_at</span>
+              <span><span class="field-status fs-hidden">hidden</span> created_by</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 2 — Org Placement -->
+      <div class="form-card">
+        <div class="form-card-header"><div class="form-card-title"><span class="step-badge">SECTION 2</span>Org Placement <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px">cascading dropdowns → sub_department_id</span></div></div>
+        <div class="form-card-body">
+          <div class="alert alert-info"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>Only the final <strong>sub_department_id</strong> is stored on the employees table. The other dropdowns filter each other dynamically.</div>
+          <div class="form-row cols-4">
+            <div class="form-group"><div class="form-label">Organization <span class="req">★</span></div>
+              <select class="form-control" id="empOrg" onchange="cascadeEmpOrg()"><option value="">-- Select Org --</option><option value="1">Default Organization</option></select>
+            </div>
+            <div class="form-group"><div class="form-label">Company <span class="req">★</span></div>
+              <select class="form-control" id="empCompany" onchange="cascadeEmpCompany()" disabled><option value="">-- Select Company --</option></select>
+            </div>
+            <div class="form-group"><div class="form-label">Office <span class="req">★</span></div>
+              <select class="form-control" id="empOffice" onchange="cascadeEmpOffice()" disabled><option value="">-- Select Office --</option></select>
+            </div>
+            <div class="form-group"><div class="form-label">Department <span class="req">★</span></div>
+              <select class="form-control" id="empDept" onchange="cascadeEmpDept()" disabled><option value="">-- Select Department --</option></select>
+            </div>
+          </div>
+          <div class="form-row single">
+            <div class="form-group"><div class="form-label">Sub-Department <span class="req">★</span> <span class="field-status fs-exists">✓ DB → sub_department_id</span></div>
+              <select class="form-control" id="empSubDept" disabled><option value="">-- Select Sub-Dept --</option></select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 3 — Roles -->
+      <div class="form-card">
+        <div class="form-card-header"><div class="form-card-title"><span class="step-badge">SECTION 3</span>Role Assignment <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px">table: employee_roles (junction)</span></div></div>
+        <div class="form-card-body">
+          <div class="checkbox-grid">
+            <div class="checkbox-item"><input type="radio" name="empRole" value="admin" id="r1"><label for="r1"><strong>Admin</strong><span>Full system access — all permissions</span></label></div>
+            <div class="checkbox-item"><input type="radio" name="empRole" value="manager" id="r2" checked><label for="r2"><strong>Manager</strong><span>Manage team documents and employees</span></label></div>
+            <div class="checkbox-item"><input type="radio" name="empRole" value="viewer" id="r3"><label for="r3"><strong>Viewer</strong><span>Read-only document access</span></label></div>
+            <div class="checkbox-item"><input type="radio" name="empRole" value="employee" id="r4"><label for="r4"><strong>Employee</strong><span>Basic upload and view</span></label></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 4 — Permissions -->
+      <div class="form-card">
+        <div class="form-card-header"><div class="form-card-title"><span class="step-badge">SECTION 4</span>Permission Assignment <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px">table: employee_permissions</span></div></div>
+        <div class="form-card-body">
+          <div class="alert alert-warning"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Each permission has a <strong>Data Scope</strong> stored in <code style="font-size:11px">employee_permissions.data_scope</code></div>
+          <div id="permissionRows" style="display:flex;flex-direction:column;gap:10px">
+            <!-- dynamically rendered below -->
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:10px">
+        <button class="btn btn-outline" onclick="showScreen('dashboard')">Cancel</button>
+        <button class="btn btn-primary" onclick="submitEmployee()">✓ Create Employee</button>
+      </div>
+    </div>
+
+    <!-- ═══ FORM 3: DOCUMENT UPLOAD ══════════════════════════════════════ -->
+    <div class="screen" id="screen-form-upload">
+      <!-- Section 1 — Folder -->
+      <div class="form-card">
+        <div class="form-card-header"><div class="form-card-title"><span class="step-badge">SECTION 1</span>Folder Selection <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px">table: folders</span></div></div>
+        <div class="form-card-body">
+          <div class="form-row cols-2">
+            <div class="form-group"><div class="form-label">Target Folder <span class="req">★</span> <span class="field-status fs-exists">✓ DB → folder_id</span></div>
+              <select class="form-control"><option>-- Select or Create Folder --</option><option>📁 Bank of Khyber / Contracts</option><option>📁 Bank of Khyber / Policies</option><option>📁 Company / HR Documents</option><option>📁 Finance / Invoices</option></select>
+            </div>
+            <div class="form-group"><div class="form-label">Visibility Scope <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div>
+              <select class="form-control"><option value="private">🔒 Private (only me)</option><option value="dept" selected>🏢 Department</option><option value="company">🏭 Company-wide</option><option value="all_org">🌐 All Organization</option></select>
+            </div>
+          </div>
+          <button class="add-row-btn" onclick="showModal('newFolderModal')">+ Create New Folder Inline</button>
+        </div>
+      </div>
+
+      <!-- Section 2 — File -->
+      <div class="form-card">
+        <div class="form-card-header"><div class="form-card-title"><span class="step-badge">SECTION 2</span>File Upload <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px">table: files</span></div></div>
+        <div class="form-card-body">
+          <div class="drop-zone" id="dropZone" ondragover="event.preventDefault();this.classList.add('dragover')" ondragleave="this.classList.remove('dragover')" ondrop="handleDrop(event)">
+            <input type="file" id="fileInput" onchange="handleFileSelect(event)" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.txt,.csv,.zip">
+            <div class="drop-zone-icon">📄</div>
+            <div class="drop-zone-title">Drop file here or click to browse</div>
+            <div class="drop-zone-sub">Max 50MB per file</div>
+            <div class="drop-zone-types"><span class="type-chip">PDF</span><span class="type-chip">DOCX</span><span class="type-chip">XLSX</span><span class="type-chip">PPTX</span><span class="type-chip">JPG</span><span class="type-chip">PNG</span><span class="type-chip">ZIP</span><span class="type-chip">CSV</span></div>
+          </div>
+          <div id="fileSelectedCard" style="display:none"></div>
+          <div class="form-row cols-2" style="margin-top:18px">
+            <div class="form-group"><div class="form-label">Document Title <span class="req">★</span> <span class="field-status fs-exists">✓ DB → name</span></div><input class="form-control" placeholder="e.g. Q1 Financial Report 2024" id="docTitle"></div>
+            <div class="form-group"><div class="form-label">Document Type <span class="req">★</span> <span class="field-status fs-exists">✓ DB</span></div>
+              <select class="form-control"><option value="">-- Select Type --</option><option>Contract</option><option>Policy</option><option>Invoice</option><option>Report</option><option>Memo</option><option>HR Document</option><option>Legal</option><option>Finance</option><option>Other</option></select>
+            </div>
+          </div>
+          <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px 14px;font-size:12px;color:var(--muted)">
+            <strong style="color:var(--muted2);display:block;margin-bottom:6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em">Auto-Captured on Upload</strong>
+            <div style="display:flex;gap:16px;flex-wrap:wrap">
+              <span><span class="field-status fs-hidden">hidden</span> file_path (UUID-based)</span>
+              <span><span class="field-status fs-auto">auto</span> file_type (MIME)</span>
+              <span><span class="field-status fs-auto">auto</span> file_size (bytes)</span>
+              <span><span class="field-status fs-hidden">hidden</span> checksum (SHA256)</span>
+              <span><span class="field-status fs-auto">auto</span> version = 1</span>
+              <span><span class="field-status fs-hidden">hidden</span> virus_scan_status = pending</span>
+              <span><span class="field-status fs-hidden">hidden</span> uploaded_by (session)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 3 — Metadata -->
+      <div class="form-card">
+        <div class="form-card-header"><div class="form-card-title"><span class="step-badge">SECTION 3</span>Document Metadata <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px">table: files_metadata (key-value store)</span></div></div>
+        <div class="form-card-body">
+          <div class="form-row cols-2">
+            <div class="form-group"><div class="form-label">Effective Date <span class="field-status fs-exists">✓ DB → meta_key='effective_date'</span></div><input class="form-control" type="date"></div>
+            <div class="form-group"><div class="form-label">Expiry Date <span class="field-status fs-exists">✓ DB → meta_key='expiry_date'</span></div><input class="form-control" type="date"></div>
+          </div>
+          <div class="form-row cols-2">
+            <div class="form-group"><div class="form-label">Confidentiality <span class="field-status fs-exists">✓ DB → meta_key='confidentiality'</span></div>
+              <select class="form-control"><option value="internal">🔒 Internal</option><option value="public">🌐 Public</option><option value="confidential">🔐 Confidential</option></select>
+            </div>
+            <div class="form-group"><div class="form-label">Tags / Keywords <span class="field-status fs-exists">✓ DB → meta_key='tags'</span><span class="hint">press Enter to add</span></div>
+              <div class="tag-list" id="tagList" onclick="document.getElementById('tagInput').focus()">
+                <input type="text" class="tag-input" id="tagInput" placeholder="Add tag…" onkeydown="handleTagInput(event)">
+              </div>
+            </div>
+          </div>
+          <div class="form-row single">
+            <div class="form-group"><div class="form-label">Description <span class="field-status fs-exists">✓ DB → meta_key='description'</span></div><textarea class="form-control" placeholder="Brief summary of this document…" rows="2"></textarea></div>
+          </div>
+          <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px 14px;font-size:12px;color:var(--muted)">
+            <strong style="color:var(--muted2);display:block;margin-bottom:6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em">Auto-Extracted After Upload (by Queue Jobs)</strong>
+            <div style="display:flex;gap:16px;flex-wrap:wrap">
+              <span><span class="field-status fs-auto">async</span> ocr_text (Tesseract/pdftotext)</span>
+              <span><span class="field-status fs-auto">async</span> page_count</span>
+              <span><span class="field-status fs-auto">async</span> word_count</span>
+              <span><span class="field-status fs-auto">async</span> original_filename</span>
+              <span><span class="field-status fs-auto">track</span> download_count = 0</span>
+              <span><span class="field-status fs-auto">track</span> last_accessed_at</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 4 — Access Control -->
+      <div class="form-card">
+        <div class="form-card-header"><div class="form-card-title"><span class="step-badge">SECTION 4</span>Access Control <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:6px">table: document_permission</span></div><button class="btn btn-outline btn-sm" onclick="addPermissionRow()">+ Add Employee</button></div>
+        <div class="form-card-body">
+          <div id="docPermRows" style="display:flex;flex-direction:column;gap:10px">
+            <div class="repeat-section">
+              <button class="repeat-remove" onclick="removeRow(this)">×</button>
+              <div class="form-row cols-2">
+                <div class="form-group"><div class="form-label">Employee <span class="req">★</span> <span class="field-status fs-exists">✓ DB → employee_id</span></div>
+                  <select class="form-control"><option value="">-- Select Employee --</option><option value="1">EMP-0001 — System Admin</option><option value="2">EMP-0002 — Ahmed Khan (Manager)</option><option value="3">EMP-0003 — Sara Ali (Viewer)</option></select>
+                </div>
+                <div class="form-group"><div class="form-label">Permission Level <span class="req">★</span> <span class="field-status fs-exists">✓ DB → permission</span></div>
+                  <select class="form-control"><option value="view">👁 View only</option><option value="download">⬇ Download</option><option value="edit" selected>✏ Edit</option><option value="admin">🛡 Admin</option></select>
+                </div>
+              </div>
+              <div style="font-size:11px;color:var(--muted2);margin-top:8px"><span class="field-status fs-hidden">hidden</span> granted_by = current user &nbsp;&nbsp; <span class="field-status fs-hidden">hidden</span> granted_at = now()</div>
+            </div>
+          </div>
+          <button class="add-row-btn" onclick="addPermissionRow()">+ Grant access to another employee</button>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:10px">
+        <button class="btn btn-outline">Save as Draft</button>
+        <button class="btn btn-primary" onclick="submitUpload()">⬆ Upload Document</button>
+      </div>
+    </div>
+
+    <!-- ═══ BASIC SEARCH ══════════════════════════════════════════════════ -->
+    <div class="screen" id="screen-search-basic">
+      <div class="search-filters">
+        <div class="sec-hdr" style="margin-bottom:16px"><div class="sec-title"><span class="dot"></span>Basic Search</div></div>
+        <div class="form-row single" style="margin-bottom:14px">
+          <div class="form-group">
+            <div class="form-label">Search Query <span style="font-size:11px;color:var(--muted2);text-transform:none;letter-spacing:0;font-weight:400">— searches name, document_type, OCR text, tags</span></div>
+            <div style="display:flex;gap:10px">
+              <div class="search-wrap" style="flex:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="text" placeholder="Search documents…" id="basicSearchQ" style="width:100%" onkeydown="if(event.key==='Enter')runBasicSearch()"></div>
+              <button class="btn btn-primary" onclick="runBasicSearch()">Search</button>
+            </div>
+          </div>
+        </div>
+        <div class="filter-grid">
+          <div class="form-group"><div class="form-label">Document Type</div><select class="form-control"><option value="">All Types</option><option>Contract</option><option>Policy</option><option>Invoice</option><option>Report</option><option>Memo</option><option>HR Document</option></select></div>
+          <div class="form-group"><div class="form-label">Folder</div><select class="form-control"><option value="">All Folders</option><option>Bank of Khyber / Contracts</option><option>Company / HR Documents</option><option>Finance / Invoices</option></select></div>
+          <div class="form-group"><div class="form-label">Virus Status</div><select class="form-control"><option value="">All</option><option value="clean">✅ Clean</option><option value="pending">⏳ Pending</option><option value="infected">🚫 Infected</option></select></div>
+        </div>
+        <div class="filter-actions">
+          <button class="btn btn-primary" onclick="runBasicSearch()">Apply Filters</button>
+          <button class="btn btn-outline" onclick="clearSearch()">Clear</button>
+        </div>
+      </div>
+      <div id="basicSearchResults"></div>
+    </div>
+
+    <!-- ═══ ADVANCED SEARCH ═══════════════════════════════════════════════ -->
+    <div class="screen" id="screen-search-advanced">
+      <div class="search-filters">
+        <div class="sec-hdr" style="margin-bottom:16px"><div class="sec-title"><span class="dot"></span>Advanced Search <span style="font-size:11px;color:var(--muted);font-weight:400;margin-left:8px">GET /api/v1/search — all params combined with AND logic</span></div></div>
+        <div class="form-row single" style="margin-bottom:14px">
+          <div class="form-group"><div class="form-label">Full-Text Query <span style="font-size:11px;color:var(--muted2);text-transform:none;letter-spacing:0;font-weight:400">— searches name, document_type, OCR text (meta_key=ocr_text), description, tags</span></div>
+            <input class="form-control" placeholder="e.g. quarterly financial report" style="font-size:14px"></div>
+        </div>
+        <div class="filter-grid four">
+          <div class="form-group"><div class="form-label">Document Type</div><select class="form-control"><option value="">All Types</option><option>Contract</option><option>Policy</option><option>Invoice</option><option>Report</option><option>Memo</option></select></div>
+          <div class="form-group"><div class="form-label">File Type</div><select class="form-control"><option value="">All Formats</option><option>PDF</option><option>DOCX</option><option>XLSX</option><option>Image</option></select></div>
+          <div class="form-group"><div class="form-label">Uploaded By</div><select class="form-control"><option value="">Any Employee</option><option>EMP-0001 — Admin</option><option>EMP-0002 — Ahmed</option></select></div>
+          <div class="form-group"><div class="form-label">Confidentiality</div><select class="form-control"><option value="">Any</option><option value="public">Public</option><option value="internal">Internal</option><option value="confidential">Confidential</option></select></div>
+        </div>
+        <div class="filter-grid four" style="margin-top:14px">
+          <div class="form-group"><div class="form-label">Upload Date From</div><input class="form-control" type="date"></div>
+          <div class="form-group"><div class="form-label">Upload Date To</div><input class="form-control" type="date"></div>
+          <div class="form-group"><div class="form-label">Effective From</div><input class="form-control" type="date"></div>
+          <div class="form-group"><div class="form-label">Expiry To</div><input class="form-control" type="date"></div>
+        </div>
+        <div class="filter-grid" style="margin-top:14px">
+          <div class="form-group"><div class="form-label">Tags <span class="hint">comma-separated</span></div><input class="form-control" placeholder="e.g. finance, 2024, approved"></div>
+          <div class="form-group"><div class="form-label">Sort By</div><select class="form-control"><option value="created_at">Upload Date</option><option value="name">Name</option><option value="file_size">File Size</option><option value="version">Version</option></select></div>
+          <div class="form-group"><div class="form-label">Results Per Page</div><select class="form-control"><option value="20">20</option><option value="50">50</option><option value="100">100</option></select></div>
+        </div>
+        <div class="filter-actions">
+          <button class="btn btn-primary" onclick="runAdvancedSearch()">Search</button>
+          <button class="btn btn-outline">Save This Search</button>
+          <button class="btn btn-ghost">Clear All</button>
+        </div>
+      </div>
+      <div id="advSearchResults"></div>
+    </div>
+
+    <!-- ═══ DOCUMENTS ═════════════════════════════════════════════════════ -->
+    <div class="screen" id="screen-documents">
+      <div class="sec-hdr">
+        <div class="sec-title"><span class="dot"></span>All Documents</div>
+        <div style="display:flex;gap:10px">
+          <button class="btn btn-outline btn-sm" onclick="showScreen('search-advanced')">🔍 Advanced Filter</button>
+          <button class="btn btn-primary btn-sm" onclick="showScreen('form-upload')">+ Upload</button>
+        </div>
+      </div>
+      <div class="doc-list">
+        <div class="doc-list-header">
+          <div class="doc-count">142 documents</div>
+          <div class="doc-sort">
+            <button class="sort-btn active">Date ↓</button>
+            <button class="sort-btn">Name</button>
+            <button class="sort-btn">Size</button>
+            <button class="sort-btn">Type</button>
+          </div>
+        </div>
+        <table class="dms-table">
+          <thead><tr><th>Document</th><th>Type</th><th>Folder</th><th>Size</th><th>Version</th><th>Scan</th><th>Uploaded By</th><th>Date</th><th>Actions</th></tr></thead>
+          <tbody id="docsTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ═══ FOLDERS ═══════════════════════════════════════════════════════ -->
+    <div class="screen" id="screen-folders">
+      <div class="sec-hdr">
+        <div class="sec-title"><span class="dot"></span>Folder Tree</div>
+        <div style="display:flex;gap:10px">
+          <button class="btn btn-primary btn-sm" onclick="showModal('newFolderModal')">+ New Folder</button>
+        </div>
+      </div>
+      <div class="folder-grid" id="folderGrid"></div>
+      <div class="doc-list">
+        <div class="doc-list-header"><div class="doc-count">Files in selected folder</div></div>
+        <table class="dms-table"><thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Date</th><th>Actions</th></tr></thead><tbody id="folderFilesBody"></tbody></table>
+      </div>
+    </div>
+
+  </div><!-- /content -->
+</div><!-- /main -->
+
+<!-- ══════════════════ MODALS ══════════════════════════════════════════════ -->
+<!-- New Folder Modal -->
+<div class="modal-overlay" id="newFolderModal">
+  <div class="modal">
+    <div class="modal-hdr"><div class="modal-title">Create New Folder</div><button class="modal-close" onclick="closeModal('newFolderModal')">×</button></div>
+    <div class="modal-body">
+      <div class="form-group" style="margin-bottom:16px"><div class="form-label">Folder Name <span class="req">★</span></div><input class="form-control" placeholder="e.g. HR Documents 2024"></div>
+      <div class="form-group" style="margin-bottom:16px"><div class="form-label">Parent Folder</div><select class="form-control"><option value="">-- Root Level --</option><option>Bank of Khyber</option><option>Company</option></select></div>
+      <div class="form-group"><div class="form-label">Visibility Scope <span class="req">★</span></div><select class="form-control"><option value="private">🔒 Private</option><option value="dept" selected>🏢 Department</option><option value="company">🏭 Company-wide</option><option value="all_org">🌐 All Organization</option></select></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('newFolderModal')">Cancel</button><button class="btn btn-primary" onclick="closeModal('newFolderModal');showToast('Folder created successfully!','success')">Create Folder</button></div>
+  </div>
+</div>
+
+<script>
+// ── Data ─────────────────────────────────────────────────────────────────
+const DOCS = [
+  {name:'Q1 Financial Report 2024',type:'Report',folder:'Finance/Reports',size:'2.4 MB',ver:1,scan:'clean',by:'Ahmed Khan',date:'2024-04-22',ext:'pdf'},
+  {name:'Employee Handbook v3',type:'HR Document',folder:'Company/HR',size:'1.1 MB',ver:3,scan:'clean',by:'Sara Ali',date:'2024-04-20',ext:'docx'},
+  {name:'Vendor Contract — TechCorp',type:'Contract',folder:'Legal/Contracts',size:'890 KB',ver:2,scan:'clean',by:'Usman Malik',date:'2024-04-18',ext:'pdf'},
+  {name:'IT Security Policy',type:'Policy',folder:'IT/Policies',size:'540 KB',ver:1,scan:'clean',by:'Ahmed Khan',date:'2024-04-15',ext:'docx'},
+  {name:'Invoice #INV-2024-041',type:'Invoice',folder:'Finance/Invoices',size:'210 KB',ver:1,scan:'pending',by:'Sara Ali',date:'2024-04-22',ext:'xlsx'},
+  {name:'Board Meeting Minutes',type:'Memo',folder:'Admin/Minutes',size:'320 KB',ver:1,scan:'clean',by:'Admin',date:'2024-04-10',ext:'docx'},
+  {name:'Project Proposal — DMS',type:'Report',folder:'IT/Projects',size:'1.8 MB',ver:1,scan:'clean',by:'Ahmed Khan',date:'2024-04-08',ext:'pdf'},
+];
+const FOLDERS=[
+  {name:'Bank of Khyber',icon:'🏦',count:34,scope:'company',color:'#3b7fff'},
+  {name:'Company / HR',icon:'👥',count:18,scope:'dept',color:'#00d4aa'},
+  {name:'Finance',icon:'💰',count:28,scope:'company',color:'#f59e0b'},
+  {name:'Legal',icon:'⚖️',count:12,scope:'all_org',color:'#8b5cf6'},
+  {name:'IT / Projects',icon:'💻',count:22,scope:'dept',color:'#3b7fff'},
+  {name:'Administration',icon:'🗂️',count:16,scope:'company',color:'#00d4aa'},
+  {name:'Archive',icon:'📦',count:52,scope:'all_org',color:'#6b7590'},
+  {name:'Shared',icon:'🔗',count:8,scope:'all_org',color:'#f59e0b'},
+];
+const ACTIVITIES=[
+  {text:'<strong>Ahmed Khan</strong> uploaded <strong>Q1 Report.pdf</strong>',time:'2 min ago',color:'#3b7fff'},
+  {text:'<strong>Sara Ali</strong> downloaded <strong>IT Policy v2.docx</strong>',time:'15 min ago',color:'#00d4aa'},
+  {text:'<strong>Usman Malik</strong> shared <strong>Vendor Contract</strong> with 3 employees',time:'1 hr ago',color:'#f59e0b'},
+  {text:'<strong>Admin</strong> created folder <strong>Finance / Invoices</strong>',time:'2 hrs ago',color:'#8b5cf6'},
+  {text:'<strong>System</strong> completed virus scan on <strong>Invoice #041.xlsx</strong>',time:'3 hrs ago',color:'#00d4aa'},
+  {text:'<strong>Ahmed Khan</strong> updated metadata on <strong>Policy v3.docx</strong>',time:'5 hrs ago',color:'#3b7fff'},
+];
+const PERMISSIONS=[
+  {name:'view_files',       label:'View Files',         desc:'View file listings and metadata'},
+  {name:'download_files',   label:'Download Files',     desc:'Download files via signed URL'},
+  {name:'upload_files',     label:'Upload Files',       desc:'Upload new documents'},
+  {name:'edit_files',       label:'Edit Files',         desc:'Update file metadata'},
+  {name:'delete_files',     label:'Delete Files',       desc:'Soft-delete files'},
+  {name:'manage_permissions',label:'Manage Permissions',desc:'Assign document access'},
+  {name:'manage_folders',   label:'Manage Folders',     desc:'Create, rename, move folders'},
+  {name:'manage_employees', label:'Manage Employees',   desc:'Create, update employees'},
+  {name:'manage_roles',     label:'Manage Roles',       desc:'Assign roles and permissions'},
+  {name:'manage_organizations',label:'Manage Org',      desc:'Manage org hierarchy'},
+];
+
+// ── Init ──────────────────────────────────────────────────────────────────
+function init(){
+  renderRecentDocs(); renderActivity(); renderDocs(); renderFolders(); renderPermissions();
+}
+
+function extIcon(e){ return {pdf:'📄',docx:'📝',xlsx:'📊',pptx:'📋',jpg:'🖼️',jpeg:'🖼️',png:'🖼️',zip:'📦'}[e]||'📄'; }
+function extBadge(e){ return {pdf:'badge-pdf',docx:'badge-docx',xlsx:'badge-xlsx',pptx:'badge-docx',jpg:'badge-img',jpeg:'badge-img',png:'badge-img'}[e]||''; }
+
+function renderRecentDocs(){
+  document.getElementById('recentDocsBody').innerHTML = DOCS.slice(0,5).map(d=>`
+    <tr>
+      <td><div style="display:flex;align-items:center;gap:10px"><div class="file-icon">${extIcon(d.ext)}</div><div><div style="font-size:13px;font-weight:600;color:var(--text)">${d.name}</div><div style="font-size:11px;color:var(--muted)">${d.ext.toUpperCase()}</div></div></div></td>
+      <td><span style="font-size:12px;color:var(--muted)">${d.type}</span></td>
+      <td><span style="font-size:12px;color:var(--muted2)">${d.folder}</span></td>
+      <td><span class="badge ${extBadge(d.ext)}">${d.ext.toUpperCase()}</span></td>
+      <td><span class="badge ${d.scan==='clean'?'badge-clean':'badge-pending'}">${d.scan}</span></td>
+      <td><span style="font-size:12px;color:var(--muted)">${d.date}</span></td>
+    </tr>`).join('');
+}
+
+function renderActivity(){
+  document.getElementById('activityFeed').innerHTML = ACTIVITIES.map(a=>`
+    <div class="activity-item"><div class="activity-dot" style="background:${a.color}"></div><div><div class="activity-text">${a.text}</div><div class="activity-time">${a.time}</div></div></div>`).join('');
+}
+
+function renderDocs(data=DOCS){
+  document.getElementById('docsTableBody').innerHTML = data.map(d=>`
+    <tr>
+      <td><div style="display:flex;align-items:center;gap:10px"><div class="file-icon">${extIcon(d.ext)}</div><div><div style="font-size:13px;font-weight:600;color:var(--text)">${d.name}</div><div style="font-size:11px;color:var(--muted)">${d.ext.toUpperCase()} · ${d.size}</div></div></div></td>
+      <td><span style="font-size:12px;color:var(--muted)">${d.type}</span></td>
+      <td><span style="font-size:12px;color:var(--muted2)">${d.folder}</span></td>
+      <td><span style="font-size:12px;color:var(--muted)">${d.size}</span></td>
+      <td><span style="font-family:var(--font-mono);font-size:11px;color:var(--muted)">v${d.ver}</span></td>
+      <td><span class="badge ${d.scan==='clean'?'badge-clean':'badge-pending'}">${d.scan}</span></td>
+      <td><span style="font-size:12px;color:var(--muted)">${d.by}</span></td>
+      <td><span style="font-size:12px;color:var(--muted2);font-family:var(--font-mono)">${d.date}</span></td>
+      <td><div style="display:flex;gap:6px">
+        <button class="btn btn-ghost btn-sm" title="Download">⬇</button>
+        <button class="btn btn-ghost btn-sm" title="View">👁</button>
+        <button class="btn btn-ghost btn-sm" title="Versions">🔁</button>
+      </div></td>
+    </tr>`).join('');
+}
+
+function renderFolders(){
+  document.getElementById('folderGrid').innerHTML = FOLDER.map(f=>`
+    <div class="folder-card" onclick="selectFolder(this,'${f.name}')">
+      <div class="folder-card-icon">${f.icon}</div>
+      <div class="folder-card-name">${f.name}</div>
+      <div class="folder-card-meta">${f.count} documents</div>
+      <div class="folder-card-scope" style="color:${f.color}">${f.scope}</div>
+    </div>`).join('');
+  document.getElementById('folderFilesBody').innerHTML = DOCS.slice(0,3).map(d=>`
+    <tr><td><div style="display:flex;align-items:center;gap:10px"><span>${extIcon(d.ext)}</span><span style="font-size:13px;font-weight:600;color:var(--text)">${d.name}</span></div></td><td><span class="badge ${extBadge(d.ext)}">${d.ext.toUpperCase()}</span></td><td>${d.size}</td><td style="font-size:12px;color:var(--muted2);font-family:var(--font-mono)">${d.date}</td><td><div style="display:flex;gap:6px"><button class="btn btn-ghost btn-sm">⬇</button><button class="btn btn-ghost btn-sm">👁</button></div></td></tr>`).join('');
+}
+
+function renderPermissions(){
+  document.getElementById('permissionRows').innerHTML = PERMISSIONS.map((p,i)=>`
+    <div style="display:flex;align-items:center;gap:12px;padding:10px 13px;background:var(--surface2);border:1px solid var(--border);border-radius:8px">
+      <input type="checkbox" id="perm_${i}" ${i<5?'checked':''} style="width:15px;height:15px;accent-color:var(--accent);flex-shrink:0;cursor:pointer">
+      <label for="perm_${i}" style="flex:1;cursor:pointer"><strong style="font-size:12.5px;color:var(--text)">${p.label}</strong><br><span style="font-size:11px;color:var(--muted2)">${p.desc} · <code style="font-size:10.5px;color:var(--muted)">${p.name}</code></span></label>
+      <select class="form-control" style="width:130px;font-size:12px;padding:6px 10px" ${i<5?'':'disabled'}>
+        <option value="own_dept">Own Dept</option><option value="company">Company</option><option value="all_org">All Org</option>
+      </select>
+    </div>`).join('');
+}
+
+// ── Navigation ────────────────────────────────────────────────────────────
+const pageTitles={
+  'dashboard':'Dashboard <span>Overview</span>',
+  'form-org':'Form 1 <span>Organization Setup</span>',
+  'form-employee':'Form 2 <span>Add Employee</span>',
+  'form-upload':'Form 3 <span>Upload Document</span>',
+  'search-basic':'Search <span>Basic</span>',
+  'search-advanced':'Search <span>Advanced</span>',
+  'documents':'Documents <span>All Files</span>',
+  'folders':'Folders <span>Directory</span>',
+};
+
+function showScreen(id, navEl, tabEl){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById('screen-'+id)?.classList.add('active');
+  document.getElementById('pageTitle').innerHTML = pageTitles[id]||id;
+  // Sidebar nav
+  if(navEl){ document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active')); navEl.classList.add('active'); }
+  // Tab nav
+  if(tabEl){ document.querySelectorAll('.snav-btn').forEach(b=>b.classList.remove('active')); tabEl.classList.add('active'); }
+}
+
+// ── Wizard ────────────────────────────────────────────────────────────────
+function nextOrgStep(step){
+  for(let i=1;i<=5;i++) document.getElementById('orgStep'+i).style.display=i===step?'block':'none';
+  for(let i=1;i<=5;i++){
+    const dot=document.getElementById('wd'+i), lbl=document.getElementById('wl'+i);
+    if(i<step){ dot.className='ws-dot done'; dot.innerHTML='✓'; lbl.className='ws-label done'; }
+    else if(i===step){ dot.className='ws-dot active'; dot.innerHTML=i; lbl.className='ws-label active'; }
+    else{ dot.className='ws-dot pending'; dot.innerHTML=i; lbl.className='ws-label'; }
+  }
+}
+
+// ── Cascading dropdowns ───────────────────────────────────────────────────
+const cascade = {
+  companies:{1:[{id:1,name:'Head Company'},{id:2,name:'Subsidiary Ltd'}]},
+  offices:{1:[{id:1,name:'Main Office — Karachi'},{id:2,name:'Branch — Lahore'}],2:[{id:3,name:'Islamabad Office'}]},
+  depts:{1:[{id:1,name:'Administration'},{id:2,name:'Finance'}],2:[{id:3,name:'IT'},{id:4,name:'HR'}]},
+  subs:{1:[{id:1,name:'IT Systems'},{id:2,name:'General Admin'}],2:[{id:3,name:'Accounts'},{id:4,name:'Payroll'}],3:[{id:5,name:'Dev Team'}],4:[{id:6,name:'Recruitment'}]},
+};
+function cascadeEmpOrg(){
+  const v=document.getElementById('empOrg').value;
+  fillSelect('empCompany',cascade.companies[v]||[],'Company');
+  document.getElementById('empCompany').disabled=!v;
+  fillSelect('empOffice',[],'Office'); document.getElementById('empOffice').disabled=true;
+  fillSelect('empDept',[],'Department'); document.getElementById('empDept').disabled=true;
+  fillSelect('empSubDept',[],'Sub-Dept'); document.getElementById('empSubDept').disabled=true;
+}
+function cascadeEmpCompany(){
+  const v=document.getElementById('empCompany').value;
+  fillSelect('empOffice',cascade.offices[v]||[],'Office');
+  document.getElementById('empOffice').disabled=!v;
+  fillSelect('empDept',[],'Department'); document.getElementById('empDept').disabled=true;
+  fillSelect('empSubDept',[],'Sub-Dept'); document.getElementById('empSubDept').disabled=true;
+}
+function cascadeEmpOffice(){
+  const v=document.getElementById('empOffice').value;
+  fillSelect('empDept',cascade.depts[v]||[],'Department');
+  document.getElementById('empDept').disabled=!v;
+  fillSelect('empSubDept',[],'Sub-Dept'); document.getElementById('empSubDept').disabled=true;
+}
+function cascadeEmpDept(){
+  const v=document.getElementById('empDept').value;
+  fillSelect('empSubDept',cascade.subs[v]||[],'Sub-Dept');
+  document.getElementById('empSubDept').disabled=!v;
+}
+function fillSelect(id,opts,label){
+  const el=document.getElementById(id);
+  el.innerHTML=`<option value="">-- Select ${label} --</option>`+opts.map(o=>`<option value="${o.id}">${o.name}</option>`).join('');
+}
+
+// ── Code checker ──────────────────────────────────────────────────────────
+const usedCodes=['ORG-001','ORG-002','COMP-001'];
+function checkCode(el,statusId){
+  const v=el.value.trim().toUpperCase(), el2=document.getElementById(statusId);
+  if(!v){el2.textContent='';return;}
+  if(usedCodes.includes(v)){el2.className='form-note err';el2.textContent='✗ Code already taken';}
+  else if(v.length<4){el2.className='form-note';el2.textContent='Keep typing…';}
+  else{el2.className='form-note ok';el2.textContent='✓ Code available';}
+}
+
+// ── File upload ───────────────────────────────────────────────────────────
+function handleFileSelect(e){ showSelectedFile(e.target.files[0]); }
+function handleDrop(e){
+  e.preventDefault(); document.getElementById('dropZone').classList.remove('dragover');
+  const f=e.dataTransfer.files[0]; if(f) showSelectedFile(f);
+}
+function showSelectedFile(f){
+  const icons={pdf:'📄',doc:'📝',docx:'📝',xls:'📊',xlsx:'📊',ppt:'📋',pptx:'📋',jpg:'🖼️',png:'🖼️',zip:'📦'};
+  const ext=f.name.split('.').pop().toLowerCase();
+  const sz=f.size<1024?f.size+' B':f.size<1048576?(f.size/1024).toFixed(1)+' KB':(f.size/1048576).toFixed(1)+' MB';
+  document.getElementById('fileSelectedCard').style.display='flex';
+  document.getElementById('fileSelectedCard').innerHTML=`<div class="file-selected"><div class="file-selected-icon">${icons[ext]||'📄'}</div><div class="file-selected-info"><div class="file-selected-name">${f.name}</div><div class="file-selected-size">${sz} · ${ext.toUpperCase()} · Ready to upload</div></div><div style="margin-left:auto;font-size:20px;color:var(--accent2)">✓</div></div>`;
+  if(!document.getElementById('docTitle').value) document.getElementById('docTitle').value=f.name.replace(/\.[^.]+$/,'');
+  document.getElementById('dropZone').style.display='none';
+}
+
+// ── Tag input ─────────────────────────────────────────────────────────────
+function handleTagInput(e){
+  if(e.key!=='Enter'&&e.key!==',') return;
+  e.preventDefault();
+  const val=e.target.value.trim().replace(/,$/,'');
+  if(!val) return;
+  const tag=document.createElement('span');
+  tag.className='tag-item';
+  tag.innerHTML=`${val}<span class="tag-x" onclick="this.parentElement.remove()">×</span>`;
+  document.getElementById('tagList').insertBefore(tag,e.target);
+  e.target.value='';
+}
+
+// ── Repeatable rows ───────────────────────────────────────────────────────
+let compCount=1,offCount=1,deptCount=1,subCount=1,permCount=1;
+function addCompanyRow(){
+  compCount++;
+  const d=document.createElement('div');d.className='repeat-section';d.id='comp-'+compCount;
+  d.innerHTML=`<button class="repeat-remove" onclick="removeRow(this)">×</button><div style="font-size:11px;font-weight:600;color:var(--accent);margin-bottom:12px;font-family:var(--font-mono)">COMPANY #${compCount}</div><div class="form-row cols-3"><div class="form-group"><div class="form-label">Company Name <span class="req">★</span></div><input class="form-control" placeholder="Company name"></div><div class="form-group"><div class="form-label">Company Code <span class="req">★</span></div><input class="form-control" placeholder="COMP-00${compCount}"></div><div class="form-group"><div class="form-label">Email</div><input class="form-control" type="email" placeholder="email@company.com"></div></div><div class="form-row cols-2"><div class="form-group"><div class="form-label">Phone</div><input class="form-control" placeholder="+92 21..."></div><div class="form-group"><div class="form-label">Address</div><input class="form-control" placeholder="Address"></div></div>`;
+  document.getElementById('companyRows').appendChild(d);
+}
+function addOfficeRow(){ offCount++;const d=document.createElement('div');d.className='repeat-section';d.innerHTML=`<button class="repeat-remove" onclick="removeRow(this)">×</button><div style="font-size:11px;font-weight:600;color:var(--accent);margin-bottom:12px;font-family:var(--font-mono)">OFFICE #${offCount}</div><div class="form-row cols-2"><div class="form-group"><div class="form-label">Office Name <span class="req">★</span></div><input class="form-control" placeholder="Office Name"></div><div class="form-group"><div class="form-label">Location</div><input class="form-control" placeholder="City, Country"></div></div>`;document.getElementById('officeRows').appendChild(d); }
+function addDeptRow(){ deptCount++;const d=document.createElement('div');d.className='repeat-section';d.innerHTML=`<button class="repeat-remove" onclick="removeRow(this)">×</button><div class="form-row single"><div class="form-group"><div class="form-label">Department Name <span class="req">★</span></div><input class="form-control" placeholder="Department name"></div></div>`;document.getElementById('deptRows').appendChild(d); }
+function addSubDeptRow(){ subCount++;const d=document.createElement('div');d.className='repeat-section';d.innerHTML=`<button class="repeat-remove" onclick="removeRow(this)">×</button><div class="form-row cols-2"><div class="form-group"><div class="form-label">Sub-Dept Name <span class="req">★</span></div><input class="form-control" placeholder="Sub-dept name"></div><div class="form-group"><div class="form-label">Parent Department</div><select class="form-control"><option>Administration</option><option>Finance</option><option>IT</option></select></div></div>`;document.getElementById('subDeptRows').appendChild(d); }
+function addPermissionRow(){ permCount++;const d=document.createElement('div');d.className='repeat-section';d.innerHTML=`<button class="repeat-remove" onclick="removeRow(this)">×</button><div class="form-row cols-2"><div class="form-group"><div class="form-label">Employee <span class="req">★</span></div><select class="form-control"><option value="">-- Select Employee --</option><option>EMP-0001 — Admin</option><option>EMP-0002 — Ahmed Khan</option><option>EMP-0003 — Sara Ali</option></select></div><div class="form-group"><div class="form-label">Permission Level <span class="req">★</span></div><select class="form-control"><option value="view">👁 View only</option><option value="download">⬇ Download</option><option value="edit" selected>✏ Edit</option><option value="admin">🛡 Admin</option></select></div></div>`;document.getElementById('docPermRows').appendChild(d); }
+function removeRow(btn){ const row=btn.closest('.repeat-section'); if(row.parentElement.children.length>1) row.remove(); else showToast('At least one row required.','error'); }
+
+// ── Search ────────────────────────────────────────────────────────────────
+function runBasicSearch(){
+  const q=document.getElementById('basicSearchQ').value.toLowerCase().trim();
+  const results=q?DOCS.filter(d=>d.name.toLowerCase().includes(q)||d.type.toLowerCase().includes(q)):DOCS;
+  document.getElementById('basicSearchResults').innerHTML=`<div class="doc-list"><div class="doc-list-header"><div class="doc-count">${results.length} result${results.length!==1?'s':''} found</div></div><table class="dms-table"><thead><tr><th>Document</th><th>Type</th><th>Folder</th><th>Size</th><th>Scan</th><th>Date</th></tr></thead><tbody>${results.map(d=>`<tr><td><div style="display:flex;align-items:center;gap:10px"><span>${extIcon(d.ext)}</span><strong style="color:var(--text)">${d.name}</strong></div></td><td>${d.type}</td><td style="font-size:12px;color:var(--muted2)">${d.folder}</td><td>${d.size}</td><td><span class="badge ${d.scan==='clean'?'badge-clean':'badge-pending'}">${d.scan}</span></td><td style="font-size:12px;font-family:var(--font-mono);color:var(--muted2)">${d.date}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function runAdvancedSearch(){
+  document.getElementById('advSearchResults').innerHTML=`<div class="doc-list"><div class="doc-list-header"><div class="doc-count">${DOCS.length} results — advanced filters applied</div></div><table class="dms-table"><thead><tr><th>Document</th><th>Type</th><th>Folder</th><th>Size</th><th>Version</th><th>Scan</th><th>Date</th></tr></thead><tbody>${DOCS.map(d=>`<tr><td><div style="display:flex;align-items:center;gap:10px"><span>${extIcon(d.ext)}</span><strong style="color:var(--text)">${d.name}</strong></div></td><td>${d.type}</td><td style="font-size:12px;color:var(--muted2)">${d.folder}</td><td>${d.size}</td><td style="font-family:var(--font-mono);font-size:11px">v${d.ver}</td><td><span class="badge ${d.scan==='clean'?'badge-clean':'badge-pending'}">${d.scan}</span></td><td style="font-size:12px;font-family:var(--font-mono);color:var(--muted2)">${d.date}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function clearSearch(){ document.getElementById('basicSearchQ').value=''; document.getElementById('basicSearchResults').innerHTML=''; }
+
+// ── Folder select ─────────────────────────────────────────────────────────
+function selectFolder(el,name){
+  document.querySelectorAll('.folder-card').forEach(c=>c.style.borderColor='');
+  el.style.borderColor='var(--accent)';
+  showToast(`Showing files in "${name}"`, 'info');
+}
+
+// ── Form submit ───────────────────────────────────────────────────────────
+function submitOrg(){
+  showToast('✓ Organization hierarchy saved! POST /api/v1/organizations','success');
+  setTimeout(()=>showScreen('dashboard'),1200);
+}
+function submitEmployee(){
+  showToast('✓ Employee created! POST /api/v1/employees','success');
+  setTimeout(()=>showScreen('documents'),1200);
+}
+function submitUpload(){
+  if(!document.getElementById('docTitle').value){showToast('Please enter a document title.','error');return;}
+  showToast('✓ Document uploaded! POST /api/v1/files','success');
+  setTimeout(()=>showScreen('documents'),1200);
+}
+
+// ── Modals ────────────────────────────────────────────────────────────────
+function showModal(id){ document.getElementById(id).classList.add('open'); }
+function closeModal(id){ document.getElementById(id).classList.remove('open'); }
+document.addEventListener('click',e=>{ if(e.target.classList.contains('modal-overlay')) closeModal(e.target.id); });
+
+// ── Toast ─────────────────────────────────────────────────────────────────
+function showToast(msg,type='info'){
+  const t=document.createElement('div');
+  t.className=`toast ${type}`;
+  const icons={success:'✅',error:'❌',info:'ℹ️',warning:'⚠️'};
+  t.innerHTML=`<span>${icons[type]||'ℹ️'}</span><span>${msg}</span>`;
+  document.getElementById('toastContainer').appendChild(t);
+  setTimeout(()=>{ t.style.animation='slideOut .3s ease forwards'; setTimeout(()=>t.remove(),300); },3500);
+}
+
+// ── Boot ──────────────────────────────────────────────────────────────────
+init();
+// sync tab nav
+document.querySelectorAll('.snav-btn').forEach((b,i)=>{
+  b.addEventListener('click',()=>{document.querySelectorAll('.snav-btn').forEach(x=>x.classList.remove('active'));b.classList.add('active');});
+});
+</script>
+</body>
+</html>

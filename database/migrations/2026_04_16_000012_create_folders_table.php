@@ -15,8 +15,11 @@ return new class extends Migration
             $table->id();
             $table->foreignId('parent_id')->nullable()->constrained('folders')->nullOnDelete();
             $table->string('name');
+            $table->enum('visibility_scope', ['private', 'dept', 'company', 'all_org'])->default('dept');
             $table->foreignId('created_by')->nullable()->constrained('employees')->nullOnDelete();
-            $table->timestamp('created_at')->nullable();
+            $table->boolean('is_deleted')->default(false);
+            $table->timestamps();
+            $table->softDeletes();
         });
     }
 
@@ -26,5 +29,6 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('folders');
+        Schema::table('folders', fn($t) => $t->dropForeign(['category_id'])->dropColumn('category_id'));
     }
 };
