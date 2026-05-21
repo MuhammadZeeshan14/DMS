@@ -15,7 +15,8 @@ return new class extends Migration
             $table->id();
             $table->foreignId('file_id')->constrained('files')->cascadeOnDelete();
             $table->string('meta_key');
-            $table->text('meta_value')->nullable();
+            $table->longText('meta_value')->nullable();       // longText for ocr_text
+            $table->unique(['file_id', 'meta_key']);          // one value per key per file
         });
     }
 

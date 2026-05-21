@@ -16,7 +16,10 @@ return new class extends Migration
             $table->foreignId('company_id')->constrained('companies')->cascadeOnDelete();
             $table->string('name');
             $table->string('location')->nullable();
-            $table->timestamp('created_at')->nullable();
+            $table->boolean('is_active')->default(true);
+            $table->boolean('is_deleted')->default(false);
+            $table->timestamps();
+            $table->softDeletes();
         });
     }
 

@@ -1,0 +1,79 @@
+<?php
+namespace App\Models;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class File extends Model {
+    use SoftDeletes;
+
+    protected $fillable = [
+        'folder_id','name','file_path','file_type','document_type',
+        'file_size','checksum','version','parent_file_id',
+        'virus_scan_status','uploaded_by','is_deleted',
+        // FIXED: checkout fields must be in fillable for ->update() to work
+        'checked_out_by','checked_out_at',
+    ];
+
+    protected $hidden = ['file_path'];
+
+    protected $casts = [
+        'file_size'      => 'integer',
+        'version'        => 'integer',
+        'is_deleted'     => 'boolean',
+        'checked_out_at' => 'datetime',
+    ];
+
+    public function folder(): BelongsTo      { return $this->belongsTo(Folder::class); }
+    public function uploadedBy(): BelongsTo  { return $this->belongsTo(Employee::class,'uploaded_by'); }
+    public function checkedOutBy(): BelongsTo{ return $this->belongsTo(Employee::class,'checked_out_by'); }
+    public function parentFile(): BelongsTo  { return $this->belongsTo(File::class,'parent_file_id'); }
+    public function childVersions(): HasMany { return $this->hasMany(File::class,'parent_file_id'); }
+    public function metadata(): HasMany      { return $this->hasMany(FileMetadata::class); }
+    public function customFieldValues(): HasMany { return $this->hasMany(CustomFieldValue::class, 'file_id'); }
+    public function permissions(): HasMany   { return $this->hasMany(DocumentPermission::class); }
+
+    public function getMeta(string $key, mixed $default = null): mixed {
+        $m = $this->metadata->firstWhere('meta_key', $key);
+        return $m ? $m->meta_value : $default;
+    }
+    public function setMeta(string $key, mixed $value): void {
+        $this->metadata()->updateOrCreate(['meta_key' => $key], ['meta_value' => (string)$value]);
+    }
+    public function setMetaBatch(array $data): void {
+        foreach ($data as $k => $v) if ($v !== null && $v !== '') $this->setMeta($k, $v);
+    }
+    public function employeeCanAccess(int $empId, string $level = 'view'): bool {
+        $h = ['view' => 1,'download' => 2,'edit' => 3,'admin' => 4];
+        $p = $this->permissions()->where('employee_id', $empId)->first();
+        if (!$p) return false;
+        return ($h[$p->permission] ?? 0) >= ($h[$level] ?? 1);
+    }
+    public function getVersionHistory(): \Illuminate\Support\Collection {
+        $versions = collect([$this]);
+        $cur      = $this;
+        while ($cur->parent_file_id) {
+            $cur = static::withTrashed()->find($cur->parent_file_id);
+            if (!$cur) break;
+            $versions->push($cur);
+        }
+        return $versions->sortBy('version')->values();
+    }
+    public function getFileSizeFormattedAttribute(): string {
+        $b = $this->file_size;
+        if ($b < 1024)      return $b . ' B';
+        if ($b < 1048576)   return round($b / 1024, 1) . ' KB';
+        if ($b < 1073741824) return round($b / 1048576, 1) . ' MB';
+        return round($b / 1073741824, 2) . ' GB';
+    }
+    public function getIsLatestVersionAttribute(): bool {
+        return !static::where('parent_file_id', $this->id)->exists();
+    }
+
+    public function scopeClean($q)          { return $q->where('virus_scan_status','clean'); }
+    public function scopeNotDeleted($q)     { return $q->where('is_deleted', false); }
+    public function scopeLatestVersions($q) {
+        return $q->whereNotIn('id', fn($s) => $s->select('parent_file_id')->from('files')->whereNotNull('parent_file_id'));
+    }
+}

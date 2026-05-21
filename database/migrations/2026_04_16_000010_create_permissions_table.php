@@ -13,7 +13,9 @@ return new class extends Migration
     {
         Schema::create('permissions', function (Blueprint $table) {
             $table->id();
-            $table->string('permission_name');
+            $table->string('permission_name')->unique(); // view_files, upload_files, etc.
+            $table->string('description')->nullable();
+            $table->timestamps();
         });
     }
 
