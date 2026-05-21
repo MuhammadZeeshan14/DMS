@@ -1,0 +1,164 @@
+<?php
+namespace App\Http\Controllers;
+
+use App\Models\File;
+use App\Models\Folder;
+use App\Support\UserDataScope;
+use Illuminate\Support\Facades\Auth;
+
+class DocumentController extends Controller
+{
+    public function index()
+    {
+        $user = Auth::user();
+
+        $folders = UserDataScope::rootFolders($user)
+            ->withCount(['children as sub_folder_count' => fn ($q) => $q->where('is_deleted', false)])
+            ->get()
+            ->map(function ($folder) use ($user) {
+                $descendantIds = array_merge([$folder->id], $folder->getAllDescendantIds());
+                $folder->total_files = UserDataScope::files($user)
+                    ->whereIn('folder_id', $descendantIds)
+                    ->count();
+                return $folder;
+            });
+
+        $totals = [
+            'folders' => $folders->count(),
+            'files'   => UserDataScope::files($user)->count(),
+        ];
+
+        $sidebarFolders = UserDataScope::rootFolders($user)
+            ->select('id', 'name', 'color')
+            ->limit(10)
+            ->get();
+
+        return view('documents.index', compact('folders', 'totals', 'sidebarFolders'));
+    }
+
+    public function show(Folder $folder)
+    {
+        $this->authorize('view', $folder);
+
+        $user = Auth::user();
+
+        $subFolders = UserDataScope::folders($user)
+            ->where('parent_id', $folder->id)
+            ->withCount(['files as file_count' => fn ($q) => $q->where('is_deleted', false)])
+            ->get();
+
+        $files = UserDataScope::files($user)
+            ->where('folder_id', $folder->id)
+            ->with('uploadedBy')
+            ->orderByDesc('created_at')
+            ->get();
+
+        $stats = [
+            'sub_folders'  => $subFolders->count(),
+            'direct_files' => $files->count(),
+            'total_size'   => $this->formatBytes($files->sum('file_size')),
+        ];
+
+        $breadcrumbs    = $this->buildBreadcrumbs($folder);
+        $sidebarFolders = UserDataScope::rootFolders($user)->select('id', 'name', 'color')->limit(10)->get();
+
+        return view('documents.folder', compact('folder', 'subFolders', 'files', 'stats', 'breadcrumbs', 'sidebarFolders'));
+    }
+
+    public function subfolder(Folder $folder)
+    {
+        $this->authorize('view', $folder);
+
+        $user = Auth::user();
+        $folder->load(['parent']);
+
+        $files = UserDataScope::files($user)
+            ->where('folder_id', $folder->id)
+            ->with(['uploadedBy'])
+            ->orderByDesc('created_at')
+            ->paginate(20);
+
+        $typeBreakdown = UserDataScope::files($user)
+            ->where('folder_id', $folder->id)
+            ->selectRaw('document_type, COUNT(*) as count')
+            ->groupBy('document_type')
+            ->pluck('count', 'document_type');
+
+        $stats = [
+            'total_files' => $files->total(),
+            'file_types'  => $typeBreakdown->count(),
+            'owners'      => 1,
+            'total_size'  => $this->formatBytes(
+                UserDataScope::files($user)->where('folder_id', $folder->id)->sum('file_size')
+            ),
+            'last_upload' => UserDataScope::files($user)
+                ->where('folder_id', $folder->id)
+                ->latest()
+                ->value('created_at'),
+        ];
+
+        $breadcrumbs    = $this->buildBreadcrumbs($folder);
+        $sidebarFolders = UserDataScope::rootFolders($user)->select('id', 'name', 'color')->limit(10)->get();
+
+        return view('documents.subfolder', compact('folder', 'files', 'typeBreakdown', 'stats', 'breadcrumbs', 'sidebarFolders'));
+    }
+
+    public function recent()
+    {
+        $user = Auth::user();
+
+        $files = UserDataScope::files($user)
+            ->where('created_at', '>=', now()->subDays(30))
+            ->with(['uploadedBy', 'folder'])
+            ->orderByDesc('created_at')
+            ->paginate(20);
+
+        $sidebarFolders = UserDataScope::rootFolders($user)->select('id', 'name', 'color')->limit(10)->get();
+
+        return view('documents.recent', compact('files', 'sidebarFolders'));
+    }
+
+    public function createFolder()
+    {
+        $user = Auth::user();
+
+        return view('documents.index', [
+            'createFolder'   => true,
+            'folders'        => UserDataScope::rootFolders($user)->get(),
+            'totals'         => ['folders' => 0, 'files' => 0],
+            'sidebarFolders' => UserDataScope::rootFolders($user)->select('id', 'name', 'color')->limit(10)->get(),
+        ]);
+    }
+
+    public function buildBreadcrumbs(Folder $folder): array
+    {
+        $crumbs  = [];
+        $current = $folder;
+        while ($current) {
+            $crumbs[] = [
+                'id'    => $current->id,
+                'name'  => $current->name,
+                'label' => $current->name,
+                'url'   => route('folder.show', $current->id),
+            ];
+            $current = $current->parent_id ? Folder::find($current->parent_id) : null;
+        }
+
+        return array_reverse($crumbs);
+    }
+
+    private function formatBytes(int $bytes): string
+    {
+        if ($bytes < 1024) {
+            return $bytes . ' B';
+        }
+        if ($bytes < 1048576) {
+            return round($bytes / 1024, 1) . ' KB';
+        }
+        if ($bytes < 1073741824) {
+            return round($bytes / 1048576, 1) . ' MB';
+        }
+
+        return round($bytes / 1073741824, 2) . ' GB';
+    }
+}
