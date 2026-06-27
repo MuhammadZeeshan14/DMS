@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\Api\{AuthController, FileController, FolderController, OrganizationController, EmployeeController, SearchController};
+use App\Http\Controllers\Api\{AiController, AuthController, FileController, FolderController, OrganizationController, EmployeeController, SearchController};
 use App\Support\UserDataScope;
 use Illuminate\Support\Facades\Route;
 
@@ -130,6 +130,8 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
     Route::get('/files/{file}/versions',         [FileController::class,'versions']);
     Route::middleware('permission:edit_files')->group(function () {
         Route::patch('/files/{file}/metadata',   [FileController::class,'updateMetadata']);
+        Route::post('/files/{file}/ai/apply-tags', [AiController::class, 'applyTags']);
+        Route::post('/files/{file}/ai/reprocess',  [AiController::class, 'reprocess']);
     });
     Route::middleware('permission:manage_permissions')->group(function () {
         Route::post('/files/{file}/permissions', [FileController::class,'updatePermissions']);

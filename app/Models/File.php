@@ -33,6 +33,7 @@ class File extends Model {
     public function metadata(): HasMany      { return $this->hasMany(FileMetadata::class); }
     public function customFieldValues(): HasMany { return $this->hasMany(CustomFieldValue::class, 'file_id'); }
     public function permissions(): HasMany   { return $this->hasMany(DocumentPermission::class); }
+    public function documentChunks(): HasMany { return $this->hasMany(DocumentChunk::class); }
 
     public function getMeta(string $key, mixed $default = null): mixed {
         $m = $this->metadata->firstWhere('meta_key', $key);

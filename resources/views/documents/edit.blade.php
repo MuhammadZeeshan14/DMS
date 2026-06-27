@@ -52,8 +52,19 @@
 
         <div class="form-group" style="margin-bottom:16px">
             <label style="display:block;font-size:13px;font-weight:500;color:#374151;margin-bottom:6px">Tags (comma-separated)</label>
-            <input type="text" name="tags" value="{{ old('tags', $file->tags) }}" placeholder="e.g. finance, 2026, approved"
+            <input type="text" name="tags" id="tags-input" value="{{ old('tags', $file->getMeta('tags')) }}" placeholder="e.g. finance, 2026, approved"
                    style="width:100%;padding:10px 14px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;outline:none">
+            @if($file->getMeta('ai_suggested_tags'))
+            <div style="margin-top:10px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px;font-size:13px;color:#92400e">
+                AI suggests: <strong>{{ $file->getMeta('ai_suggested_tags') }}</strong>
+                @if($file->getMeta('ai_suggested_document_type'))
+                    · type: <strong>{{ $file->getMeta('ai_suggested_document_type') }}</strong>
+                @endif
+                <div style="margin-top:8px;display:flex;gap:8px">
+                    <button type="button" class="btn btn-outline btn-sm" data-action="apply-ai-tags" data-file-id="{{ $file->id }}" data-apply-type="0">Apply to tags field</button>
+                </div>
+            </div>
+            @endif
         </div>
 
         <div class="form-group" style="margin-bottom:24px">

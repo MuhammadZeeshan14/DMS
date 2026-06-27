@@ -1055,18 +1055,83 @@ async function loadOcrResult(fileId) {
   container.innerHTML = '<em style="font-size:13px;color:#9ca3af">Loading OCR text…</em>';
   try {
     const res = await api('GET', `/files/${fileId}`);
-    const meta = res.data?.metadata ?? [];
-    const ocrEntry = meta.find(m => m.meta_key === 'ocr_text');
-    if (ocrEntry?.meta_value) {
+    const meta = res.data?.metadata ?? {};
+    const ocrText = meta.ocr_text;
+    if (meta.confidentiality === 'confidential') {
+      container.innerHTML = '<em style="font-size:13px;color:#9ca3af">Extracted text is hidden for confidential documents.</em>';
+    } else if (ocrText) {
       container.innerHTML = `
         <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:14px;
              font-family:monospace;font-size:12px;line-height:1.6;white-space:pre-wrap;max-height:300px;overflow-y:auto">
-          ${ocrEntry.meta_value}
+          ${escapeHtml(ocrText)}
         </div>`;
     } else {
       container.innerHTML = '<em style="font-size:13px;color:#9ca3af">No OCR text available. OCR runs automatically on upload for PDFs and images.</em>';
     }
   } catch { container.innerHTML = '<em style="color:#dc2626;font-size:13px">Could not load OCR text.</em>'; }
+}
+
+async function loadAiSummary(fileId) {
+  const container = document.getElementById('ai-summary-container');
+  if (!container) return;
+  try {
+    const res = await api('GET', `/files/${fileId}`);
+    const meta = res.data?.metadata ?? {};
+    const summary = meta.ai_summary;
+    const status = meta.ai_processing_status;
+
+    if (summary) {
+      container.innerHTML = `
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px;
+             font-size:14px;line-height:1.6;color:#166534">
+          ${escapeHtml(summary)}
+        </div>`;
+    } else if (status === 'skipped_confidential') {
+      container.innerHTML = '<em style="font-size:13px;color:#9ca3af">AI processing skipped for confidential documents.</em>';
+    } else if (status === 'processing') {
+      container.innerHTML = '<em style="font-size:13px;color:#9ca3af">Generating summary…</em>';
+    } else if (status === 'skipped_no_text') {
+      container.innerHTML = '<em style="font-size:13px;color:#9ca3af">Not enough text content for AI summarization.</em>';
+    } else {
+      container.innerHTML = '<em style="font-size:13px;color:#9ca3af">No AI summary yet. Summaries are generated automatically after upload when text is available.</em>';
+    }
+  } catch {
+    container.innerHTML = '<em style="color:#dc2626;font-size:13px">Could not load AI summary.</em>';
+  }
+}
+
+async function applyAiTags(fileId, applyDocumentType = false) {
+  try {
+    const res = await api('POST', `/files/${fileId}/ai/apply-tags`, {
+      apply_document_type: applyDocumentType,
+    });
+    toast(res.message || 'AI tags applied');
+    const tagsInput = document.getElementById('tags-input');
+    if (tagsInput && res.data?.tags) tagsInput.value = res.data.tags;
+    loadAiSummary(fileId);
+    location.reload();
+  } catch (err) {
+    toast('Failed: ' + err.message, 'error');
+  }
+}
+
+async function reprocessAi(fileId) {
+  try {
+    toast('Running AI analysis…', 'info', 2000);
+    await api('POST', `/files/${fileId}/ai/reprocess`);
+    toast('AI analysis complete');
+    location.reload();
+  } catch (err) {
+    toast('Failed: ' + err.message, 'error');
+  }
+}
+
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 /* ─────────────────────────────────────────────────────────────
@@ -1170,6 +1235,7 @@ async function loadFilePreview(fileId) {
     if (dlBtn) dlBtn.dataset.fileId = fileId;
     loadVersionHistory(fileId);
     loadOcrResult(fileId);
+    loadAiSummary(fileId);
   } catch {}
 }
 
@@ -1211,7 +1277,15 @@ document.getElementById('logout-form')?.addEventListener('submit', async (e) => 
 
   // Barcode scan buttons
   document.querySelectorAll('[data-action="scan-barcode"]').forEach(btn => {
-    btn.addEventListener('click', openBarcodeScanner);
+    btn.addEventListener('click', () => openBarcodeScanner());
+  });
+
+  document.querySelectorAll('[data-action="apply-ai-tags"]').forEach(btn => {
+    btn.addEventListener('click', () => applyAiTags(btn.dataset.fileId, btn.dataset.applyType === '1'));
+  });
+
+  document.querySelectorAll('[data-action="ai-reprocess"]').forEach(btn => {
+    btn.addEventListener('click', () => reprocessAi(btn.dataset.fileId));
   });
 
   // Add OCR hint banner HTML if not present in modal
@@ -1446,4 +1520,7 @@ window.closeBarcodeScanner  = closeBarcodeScanner;
 window.downloadVersion      = downloadVersion;
 window.loadVersionHistory   = loadVersionHistory;
 window.loadOcrResult        = loadOcrResult;
+window.loadAiSummary        = loadAiSummary;
+window.applyAiTags          = applyAiTags;
+window.reprocessAi          = reprocessAi;
 window.toast                = toast;

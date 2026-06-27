@@ -22,12 +22,15 @@ class AutoIndexJob implements ShouldQueue
         if (!$file) return;
 
         // Build searchable text from all sources
+        $isConfidential = $file->getMeta('confidentiality', 'internal') === 'confidential';
+
         $parts = [
             $file->name,
             $file->document_type,
             $file->getMeta('description'),
             $file->getMeta('tags'),
-            $file->getMeta('ocr_text'),
+            $isConfidential ? null : $file->getMeta('ocr_text'),
+            $isConfidential ? null : $file->getMeta('ai_summary'),
             $file->getMeta('original_filename'),
         ];
 

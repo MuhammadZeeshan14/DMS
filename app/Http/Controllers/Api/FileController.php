@@ -245,7 +245,7 @@ class FileController extends Controller
             'checked_out_at'    => $f->checked_out_at?->toIso8601String(),
             'folder'            => $f->relationLoaded('folder') ? ['id' => $f->folder?->id, 'name' => $f->folder?->name] : null,
             'uploaded_by'       => $f->relationLoaded('uploadedBy') ? ['id' => $f->uploadedBy?->id, 'name' => $f->uploadedBy?->name] : null,
-            'metadata'          => $f->relationLoaded('metadata') ? $f->metadata->pluck('meta_value', 'meta_key') : null,
+            'metadata'          => $f->relationLoaded('metadata') ? $this->formatMetadata($f) : null,
             'permissions'       => $f->relationLoaded('permissions') ? $f->permissions->map(fn ($p) => [
                 'employee_id' => $p->employee_id,
                 'name'        => $p->employee?->name,
@@ -255,5 +255,16 @@ class FileController extends Controller
             'created_at'        => $f->created_at?->toIso8601String(),
             'updated_at'        => $f->updated_at?->toIso8601String(),
         ];
+    }
+
+    private function formatMetadata(File $f): array
+    {
+        $meta = $f->metadata->pluck('meta_value', 'meta_key')->all();
+
+        if (($meta['confidentiality'] ?? 'internal') === 'confidential' && config('ai.skip_confidential', true)) {
+            unset($meta['ocr_text']);
+        }
+
+        return $meta;
     }
 }
