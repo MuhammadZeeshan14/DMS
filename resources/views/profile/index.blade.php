@@ -98,6 +98,10 @@
                 <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
                 Account Details
             </button>
+            <button class="profile-nav-item" onclick="switchTab('delete', this)" style="color:#dc2626">
+                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+                Delete Account
+            </button>
         </nav>
     </div>
 
@@ -191,28 +195,29 @@
             <div class="section-title-sm">Profile Photo</div>
             <div class="section-desc">Upload a profile picture. Max 2MB. JPEG, PNG, GIF, or WebP.</div>
 
-            <form action="{{ route('profile.avatar') }}" method="POST" enctype="multipart/form-data">
+            <form action="{{ route('profile.avatar') }}" method="POST" enctype="multipart/form-data" id="avatar-upload-form">
                 @csrf
                 <div class="avatar-upload-area" onclick="document.getElementById('photo-input').click()">
                     <svg width="32" height="32" fill="none" stroke="#9ca3af" stroke-width="1.5" viewBox="0 0 24 24" style="margin:0 auto 8px;display:block"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     <div style="font-size:14px;color:#6b7280">Click to select photo</div>
                     <div style="font-size:12px;color:#9ca3af;margin-top:4px" id="photo-name">JPG, PNG, GIF or WebP — max 2MB</div>
                 </div>
-                <input type="file" id="photo-input" name="photo" accept="image/*" style="display:none"
+                <input type="file" id="photo-input" name="photo" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none"
                        onchange="document.getElementById('photo-name').textContent = this.files[0]?.name || 'No file chosen'">
                 @error('photo') <div style="color:#dc2626;font-size:12px;margin-top:4px">{{ $message }}</div> @enderror
-                <div style="display:flex;gap:12px;margin-top:16px">
+                <div style="display:flex;gap:12px;margin-top:16px;align-items:center;flex-wrap:wrap">
                     <button type="submit" class="btn btn-primary">⬆ Upload Photo</button>
-                    @if($employee->photo_path)
-                        <form action="{{ route('profile.avatar.remove') }}" method="POST" style="display:inline">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit" class="btn btn-outline"
-                                    onclick="return confirm('Remove your profile photo?')">🗑 Remove Photo</button>
-                        </form>
-                    @endif
                 </div>
             </form>
+
+            @if($employee->photo_path)
+            <form action="{{ route('profile.avatar.remove') }}" method="POST" style="margin-top:12px" id="avatar-remove-form">
+                @csrf
+                @method('DELETE')
+                <button type="submit" class="btn btn-outline"
+                        onclick="return confirm('Remove your profile photo?')">🗑 Remove Photo</button>
+            </form>
+            @endif
         </div>
 
         {{-- TAB 4: Account Details (read-only) --}}
@@ -272,6 +277,30 @@
             </div>
         </div>
 
+        {{-- TAB 5: Delete Account --}}
+        <div id="tab-delete" class="tab-content profile-card" style="border-color:#fecaca">
+            <div class="section-title-sm" style="color:#dc2626">Delete Account</div>
+            <div class="section-desc">Permanently remove your account and anonymize your personal information. Uploaded documents you created may remain for organizational records — contact your administrator if you need those removed too.</div>
+
+            <form action="{{ route('profile.account.delete') }}" method="POST" style="max-width:480px" onsubmit="return confirm('This cannot be undone. Delete your account?');">
+                @csrf
+                @method('DELETE')
+                <div class="form-group">
+                    <label class="form-label">Current Password <span class="req">*</span></label>
+                    <input class="form-control" type="password" name="password" autocomplete="current-password" required>
+                </div>
+                <div class="form-group" style="margin-top:12px">
+                    <label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;color:#374151;cursor:pointer">
+                        <input type="checkbox" name="confirm" value="1" required style="margin-top:3px">
+                        <span>I understand this will delete my account and anonymize my personal data.</span>
+                    </label>
+                </div>
+                <div style="margin-top:20px">
+                    <button type="submit" class="btn" style="background:#dc2626;color:#fff;border:none">Delete My Account</button>
+                </div>
+            </form>
+        </div>
+
     </div>{{-- /right column --}}
 </div>
 
@@ -311,6 +340,9 @@ function checkStrength(pw) {
 // Auto-open tab if error present (password-related)
 @if($errors->has('current_password') || $errors->has('password'))
     switchTab('password', document.querySelector('[onclick*="password"]'));
+@endif
+@if($errors->has('photo') || session('success') === 'Profile photo updated.' || session('success') === 'Profile photo removed.')
+    switchTab('avatar', document.querySelector('[onclick*="avatar"]'));
 @endif
 </script>
 @endpush

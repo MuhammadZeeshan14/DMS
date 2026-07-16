@@ -7,6 +7,7 @@ use App\Models\File;
 use App\Models\Folder;
 use App\Services\CheckInOutService;
 use App\Services\FileUploadService;
+use App\Support\UploadedDocumentRules;
 use App\Support\UserDataScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -28,24 +29,48 @@ class FileController extends Controller
     {
         $this->authorize('view', $file);
 
-        $file->load(['folder.parent', 'uploadedBy', 'metadata', 'permissions.employee']);
+        $file->load(['folder.parent', 'uploadedBy', 'metadata', 'permissions.employee', 'workflowEvents.actor', 'customFieldValues.definition']);
         $file->setMeta('last_accessed_at', now()->toIso8601String());
+        \App\Models\ActivityLog::record('view', $file);
+
+        $approvalService = app(\App\Services\Approval\DocumentApprovalService::class);
+        $workflowSteps   = $approvalService->stepProgress($file);
+        $canResubmit     = $approvalService->canResubmit($file, Auth::user());
+        $canApproveDept  = $approvalService->canApproveDept($file, Auth::user());
+        $canApproveSystem = $approvalService->canApproveSystem($file, Auth::user());
 
         $breadcrumbs = [];
-        if ($file->folder?->parent) {
-            $breadcrumbs[$file->folder->parent->name] = route('folder.show', $file->folder->parent->id);
-        }
         if ($file->folder) {
-            $breadcrumbs[$file->folder->name] = route('folder.show', $file->folder->id);
+            $current = $file->folder;
+            $chain   = [];
+            while ($current) {
+                $chain[] = ['id' => $current->id, 'name' => $current->name];
+                $current = $current->parent_id ? Folder::find($current->parent_id) : null;
+            }
+            $breadcrumbs = array_reverse($chain);
         }
-        $breadcrumbs[$file->name] = '#';
+
+        $previewUrl = null;
+        $previewKind = null; // 'image' | 'pdf'
+        $ext = strtolower(pathinfo($file->name, PATHINFO_EXTENSION));
+        if (in_array($ext, ['pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp'], true) && $file->virusScanAllowsAccess()) {
+            $previewUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute(
+                'files.stream',
+                now()->addMinutes(30),
+                ['file' => $file->id, 'inline' => 1]
+            );
+            $previewKind = $ext === 'pdf' ? 'pdf' : 'image';
+        }
 
         $sidebarFolders = UserDataScope::rootFolders()
             ->select('id', 'name', 'color')
             ->limit(10)
             ->get();
 
-        return view('documents.preview', compact('file', 'breadcrumbs', 'sidebarFolders'));
+        return view('documents.preview', compact(
+            'file', 'breadcrumbs', 'sidebarFolders', 'previewUrl', 'previewKind',
+            'workflowSteps', 'canResubmit', 'canApproveDept', 'canApproveSystem'
+        ));
     }
 
     public function edit(File $file)
@@ -72,14 +97,19 @@ class FileController extends Controller
         $this->authorize('update', $file);
 
         $validated = $request->validate([
-            'name'            => 'required|string|max:255',
-            'document_type'   => 'nullable|string|max:100',
-            'description'     => 'nullable|string|max:2000',
-            'tags'            => 'nullable|string|max:500',
-            'effective_date'  => 'nullable|date',
-            'expiry_date'     => 'nullable|date',
-            'confidentiality' => 'nullable|in:public,internal,confidential',
-            'custom_fields'   => 'nullable|array',
+            'name'               => 'required|string|max:255',
+            'document_type'      => 'nullable|string|max:100',
+            'description'        => 'nullable|string|max:2000',
+            'tags'               => 'nullable|string|max:500',
+            'effective_date'     => 'nullable|date',
+            'expiry_date'        => 'nullable|date',
+            'confidentiality'    => 'nullable|in:public,internal,confidential',
+            'barcode_value'      => 'nullable|string|max:255',
+            'reference_number'   => 'nullable|string|max:255',
+            'remarks'            => 'nullable|string|max:2000',
+            'owner_name'         => 'nullable|string|max:255',
+            'file_id'            => 'nullable|string|max:100',
+            'custom_fields'      => 'nullable|array',
         ]);
 
         $file->update([
@@ -87,24 +117,40 @@ class FileController extends Controller
             'document_type' => $validated['document_type'] ?? $file->document_type,
         ]);
 
-        $file->setMetaBatch(array_filter([
-            'description'     => $validated['description'] ?? null,
-            'tags'            => $validated['tags'] ?? null,
-            'effective_date'  => $validated['effective_date'] ?? null,
-            'expiry_date'     => $validated['expiry_date'] ?? null,
-            'confidentiality' => $validated['confidentiality'] ?? null,
-        ]));
+        foreach ([
+            'description', 'tags', 'effective_date', 'expiry_date', 'confidentiality',
+            'barcode_value', 'reference_number', 'remarks', 'owner_name', 'file_id',
+        ] as $metaKey) {
+            if (array_key_exists($metaKey, $validated)) {
+                $file->setMeta($metaKey, (string) ($validated[$metaKey] ?? ''));
+            }
+        }
 
         if (!empty($validated['custom_fields'])) {
             foreach ($validated['custom_fields'] as $defId => $value) {
+                if (is_array($value)) {
+                    $value = end($value);
+                }
                 $file->customFieldValues()->updateOrCreate(
                     ['custom_field_definition_id' => $defId],
-                    ['value' => $value]
+                    [
+                        'value'       => $value,
+                        'field_value' => $value,
+                        'field_key'   => optional(
+                            \App\Models\CustomFieldDefinition::find($defId)
+                        )->field_name,
+                    ]
                 );
             }
         }
 
         \App\Models\ActivityLog::record('edit_metadata', $file);
+
+        try {
+            (new \App\Jobs\AutoIndexJob($file->fresh(['metadata', 'customFieldValues'])))->handle();
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning("Reindex after metadata edit failed for file {$file->id}: " . $e->getMessage());
+        }
 
         return redirect()->route('files.show', $file->id)
             ->with('success', 'File details updated successfully.');
@@ -149,8 +195,8 @@ class FileController extends Controller
     {
         $this->authorize('download', $file);
 
-        if ($file->virus_scan_status === 'infected') {
-            return back()->with('error', 'File is not available — flagged by virus scan.');
+        if (! $file->virusScanAllowsAccess()) {
+            return back()->with('error', $file->virusScanBlockMessage());
         }
 
         $file->setMeta('download_count', (int) $file->getMeta('download_count', 0) + 1);
@@ -181,12 +227,40 @@ class FileController extends Controller
             abort(403, 'This download link has expired. Please request a new one.');
         }
 
-        if ($file->virus_scan_status === 'infected') {
-            abort(403, 'File is not available.');
+        if (! Auth::check()) {
+            abort(403, 'Authentication required.');
         }
 
-        return \Storage::disk(config('filesystems.default'))
-            ->download($file->file_path, $file->name);
+        if ($file->is_deleted) {
+            abort(404);
+        }
+
+        $this->authorize('download', $file);
+
+        if (! $file->virusScanAllowsAccess()) {
+            abort(403, $file->virusScanBlockMessage());
+        }
+
+        $disk = \Storage::disk(config('filesystems.default'));
+        if (!$disk->exists($file->file_path)) {
+            abort(404, 'File not found.');
+        }
+
+        $safeName = UploadedDocumentRules::safeFilename($file->getMeta('original_filename') ?? $file->name);
+        $mime     = UploadedDocumentRules::trustedMimeForFile($file);
+
+        if ($request->boolean('inline')) {
+            return response()->file($disk->path($file->file_path), [
+                'Content-Type'              => $mime,
+                'Content-Disposition'       => 'inline; filename="' . $safeName . '"',
+                'X-Content-Type-Options'    => 'nosniff',
+            ]);
+        }
+
+        return $disk->download(
+            $file->file_path,
+            $file->getMeta('original_filename') ?? $file->name
+        );
     }
 
     public function destroy(File $file)
@@ -215,7 +289,7 @@ class FileController extends Controller
     public function checkin(Request $request, File $file)
     {
         $this->authorize('checkin', $file);
-        $request->validate(['file' => 'required|file|max:51200']);
+        $request->validate(['file' => UploadedDocumentRules::validationRule()]);
 
         $newFile = $this->checkInOutService->checkIn(
             $file,

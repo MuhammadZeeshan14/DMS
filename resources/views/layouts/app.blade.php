@@ -21,8 +21,8 @@
     $user       = auth()->user();
     $canUpload  = $user->hasPermission('upload_files');
     $canFolders = $user->hasPermission('manage_folders');
-    // FIXED: use the isAdmin() helper on Employee model instead of repeating the long call
     $isAdmin    = $user->isAdmin();
+    $isDeptManager = !$isAdmin && $user->isDeptAdmin() && $user->hasPermission('manage_employees');
 @endphp
 
 {{-- ════════════════════════════════════════════════════════
@@ -65,10 +65,25 @@
        data-label="Search">
         <i class="bi bi-search icon"></i><span>Search</span>
     </a>
+    <a href="{{ route('search.ocr') }}"
+       class="sidebar-item {{ request()->routeIs('search.ocr') ? 'active' : '' }}"
+       data-label="OCR Search">
+        <i class="bi bi-eyeglasses icon"></i><span>OCR Search</span>
+    </a>
+    <a href="{{ route('reports.index') }}"
+       class="sidebar-item {{ request()->routeIs('reports.*') ? 'active' : '' }}"
+       data-label="Reports">
+        <i class="bi bi-bar-chart-fill icon"></i><span>Reports</span>
+    </a>
     <a href="{{ route('activity.index') }}"
        class="sidebar-item {{ request()->routeIs('activity.index') ? 'active' : '' }}"
        data-label="My Activity">
         <i class="bi bi-clock-history icon"></i><span>My Activity</span>
+    </a>
+    <a href="{{ route('approvals.index') }}"
+       class="sidebar-item {{ request()->routeIs('approvals.*') ? 'active' : '' }}"
+       data-label="Document Approvals">
+        <i class="bi bi-check2-square icon"></i><span>Approvals</span>
     </a>
 
     {{-- Upload — only for users with upload_files permission --}}
@@ -80,7 +95,18 @@
     </a>
     @endif
 
-    {{-- ── Admin section — HIDDEN from non-admin users ── --}}
+    {{-- Department manager: team in their department only --}}
+    @if($isDeptManager)
+    <div class="sidebar-divider"></div>
+    <div class="sidebar-section">Department</div>
+    <a href="{{ route('department.employees') }}"
+       class="sidebar-item {{ request()->routeIs('department.*') ? 'active' : '' }}"
+       data-label="Team Members">
+        <i class="bi bi-people icon"></i><span>Team Members</span>
+    </a>
+    @endif
+
+    {{-- ── Admin section — system administrators only ── --}}
     @if($isAdmin)
     <div class="sidebar-divider"></div>
     <div class="sidebar-section">Admin</div>
@@ -110,6 +136,16 @@
        class="sidebar-item {{ request()->routeIs('admin.activity*') ? 'active' : '' }}"
        data-label="Activity Log">
         <i class="bi bi-activity icon"></i><span>Activity Log</span>
+    </a>
+    <a href="{{ route('admin.ocr') }}"
+       class="sidebar-item {{ request()->routeIs('admin.ocr') ? 'active' : '' }}"
+       data-label="OCR Engine">
+        <i class="bi bi-eyeglasses icon"></i><span>OCR Engine</span>
+    </a>
+    <a href="{{ route('admin.custom-fields') }}"
+       class="sidebar-item {{ request()->routeIs('admin.custom-fields*') ? 'active' : '' }}"
+       data-label="Custom Fields">
+        <i class="bi bi-ui-checks icon"></i><span>Custom Fields</span>
     </a>
     @endif
     {{-- END admin-only section --}}
@@ -320,10 +356,10 @@ function showLogoutModal() {
 /* ── Admin pending badge — only fetched for admin users ── */
 @if($isAdmin)
 fetch('/admin/pending-count', {
+    credentials: 'same-origin',
     headers: {
         'Accept': 'application/json',
         'X-CSRF-TOKEN': '{{ csrf_token() }}',
-        'Authorization': 'Bearer ' + (localStorage.getItem('dms_token') || '')
     }
 }).then(r => r.json()).then(d => {
     if (d && d.count > 0) {

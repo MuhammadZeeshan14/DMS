@@ -15,12 +15,21 @@ use Illuminate\Support\Facades\Hash;
 
 class RegisterController extends Controller
 {
+    private function ensureRegistrationAllowed(): void
+    {
+        if (! config('dms.allow_registration', false)) {
+            abort(404);
+        }
+    }
+
     /**
      * GET /register
      * Show the registration form
      */
     public function showForm()
     {
+        $this->ensureRegistrationAllowed();
+
         if (Auth::check()) return redirect()->route('dashboard');
 
         $organizations = Organization::orderBy('name')->get(['id', 'name']);
@@ -35,6 +44,8 @@ class RegisterController extends Controller
      */
     public function register(Request $request)
     {
+        $this->ensureRegistrationAllowed();
+
         $validated = $request->validate([
             'name'              => 'required|string|max:255',
             'email'             => 'required|email|unique:employees,email',

@@ -17,7 +17,9 @@
 .dept-list { padding:0 12px 8px; }
 .dept-item { display:flex; align-items:center; justify-content:space-between; padding:6px 10px; border-radius:6px; font-size:13px; }
 .dept-item:hover { background:#f3f4f6; }
-.subdept-badge { background:#e0e7ff; color:#3730a3; border-radius:4px; padding:1px 7px; font-size:11px; margin-left:6px; }
+.subdept-badge { background:#e0e7ff; color:#3730a3; border-radius:4px; padding:1px 7px; font-size:11px; margin-left:6px; display:inline-flex; align-items:center; gap:4px; }
+.btn-delete-inline { border:none; background:transparent; color:inherit; opacity:.7; padding:0 2px; line-height:1; font-size:11px; }
+.btn-delete-inline:hover { opacity:1; color:#dc3545; }
 .add-inline-form { display:none; padding:8px 12px; background:#f9fafb; border-top:1px solid #f3f4f6; }
 .add-inline-form.show { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .add-inline-form input { border:1px solid #d1d5db; border-radius:6px; padding:6px 10px; font-size:13px; flex:1; min-width:150px; outline:none; }
@@ -29,7 +31,7 @@
 
 <div class="d-flex align-items-center justify-content-between mb-4">
     <p class="text-muted mb-0">Manage your organization hierarchy: Organization → Company → Office → Department → Sub-Department</p>
-    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addOrgModal">
+    <button type="button" class="btn btn-primary" onclick="openModal('add-org-modal')">
         <i class="bi bi-building-add me-2"></i>New Organization
     </button>
 </div>
@@ -39,7 +41,7 @@
     <i class="bi bi-building display-4 text-muted mb-3 d-block"></i>
     <h5 class="fw-bold">No organizations yet</h5>
     <p class="text-muted">Create your first organization to start building the hierarchy.</p>
-    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addOrgModal">
+    <button type="button" class="btn btn-primary" onclick="openModal('add-org-modal')">
         <i class="bi bi-building-add me-2"></i>Create Organization
     </button>
 </div>
@@ -54,6 +56,14 @@
                 <div style="font-size:12px;opacity:.8">{{ $org->org_code }}</div>
             </div>
             <span class="badge-count">{{ $org->companies->count() }} companies</span>
+            <form action="{{ route('admin.organizations.destroy', $org->id) }}" method="POST" class="ms-2"
+                  onclick="event.stopPropagation()"
+                  onsubmit="return confirm('Delete organization &quot;{{ addslashes($org->name) }}&quot;? This cannot be undone.')">
+                @csrf @method('DELETE')
+                <button type="submit" class="btn btn-sm btn-outline-light py-0 px-2" title="Delete organization">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </form>
             <i class="bi bi-chevron-down ms-2" id="chevron-org-{{ $org->id }}"></i>
         </div>
 
@@ -73,6 +83,14 @@
                     <span>{{ $company->name }}</span>
                     <span class="text-muted small ms-1">({{ $company->company_code }})</span>
                     <span class="ms-auto text-muted small me-2">{{ $company->offices->count() }} offices</span>
+                    <form action="{{ route('admin.companies.destroy', $company->id) }}" method="POST" class="me-1"
+                          onclick="event.stopPropagation()"
+                          onsubmit="return confirm('Delete company &quot;{{ addslashes($company->name) }}&quot;? This cannot be undone.')">
+                        @csrf @method('DELETE')
+                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2" title="Delete company">
+                            <i class="bi bi-trash" style="font-size:12px"></i>
+                        </button>
+                    </form>
                     <i class="bi bi-chevron-right" id="chevron-company-{{ $company->id }}"></i>
                 </div>
 
@@ -92,6 +110,14 @@
                             <span class="fw-medium small">{{ $office->name }}</span>
                             @if($office->location)<span class="text-muted small ms-1">· {{ $office->location }}</span>@endif
                             <span class="ms-auto text-muted" style="font-size:11px">{{ $office->departments->count() }} depts</span>
+                            <form action="{{ route('admin.offices.destroy', $office->id) }}" method="POST" class="ms-2"
+                                  onclick="event.stopPropagation()"
+                                  onsubmit="return confirm('Delete office &quot;{{ addslashes($office->name) }}&quot;? This cannot be undone.')">
+                                @csrf @method('DELETE')
+                                <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2" title="Delete office">
+                                    <i class="bi bi-trash" style="font-size:11px"></i>
+                                </button>
+                            </form>
                         </div>
 
                         <div id="office-{{ $office->id }}" style="display:none;padding:8px 12px 10px">
@@ -109,14 +135,30 @@
                                         <i class="bi bi-diagram-2 text-muted me-2"></i>
                                         <span class="fw-medium">{{ $dept->name }}</span>
                                         @foreach($dept->subDepartments as $sub)
-                                            <span class="subdept-badge">{{ $sub->name }}</span>
+                                            <span class="subdept-badge">
+                                                {{ $sub->name }}
+                                                <form action="{{ route('admin.subdepartments.destroy', $sub->id) }}" method="POST" class="d-inline"
+                                                      onclick="event.stopPropagation()"
+                                                      onsubmit="return confirm('Delete sub-department &quot;{{ addslashes($sub->name) }}&quot;?')">
+                                                    @csrf @method('DELETE')
+                                                    <button type="submit" class="btn-delete-inline" title="Delete sub-department">&times;</button>
+                                                </form>
+                                            </span>
                                         @endforeach
                                     </div>
                                     <div class="d-flex gap-1">
                                         <button class="btn btn-sm btn-outline-secondary py-0 px-2"
-                                                onclick="toggleAddSubDept({{ $dept->id }})" title="Add Sub-Department">
+                                                onclick="event.stopPropagation(); toggleAddSubDept({{ $dept->id }})" title="Add Sub-Department">
                                             <i class="bi bi-plus" style="font-size:12px"></i>
                                         </button>
+                                        <form action="{{ route('admin.departments.destroy', $dept->id) }}" method="POST"
+                                              onclick="event.stopPropagation()"
+                                              onsubmit="return confirm('Delete department &quot;{{ addslashes($dept->name) }}&quot;? This cannot be undone.')">
+                                            @csrf @method('DELETE')
+                                            <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2" title="Delete department">
+                                                <i class="bi bi-trash" style="font-size:12px"></i>
+                                            </button>
+                                        </form>
                                     </div>
                                 </div>
                                 {{-- Add Sub-Department inline --}}
@@ -147,33 +189,31 @@
 </div>
 @endif
 
-{{-- Add Organization Modal --}}
-<div class="modal fade" id="addOrgModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <div class="modal-header bg-primary text-white">
-                <h5 class="modal-title"><i class="bi bi-building-add me-2"></i>New Organization</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+{{-- Add Organization Modal (dms-modal — same pattern as upload/reject) --}}
+<div class="modal-overlay" id="add-org-modal" onclick="closeOnOverlay(event, 'add-org-modal')">
+    <div class="dms-modal" style="max-width:480px" onclick="event.stopPropagation()">
+        <form action="{{ route('admin.organizations.store') }}" method="POST">
+            @csrf
+            <div class="dms-modal-header" style="background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;border-radius:12px 12px 0 0;margin:-1px -1px 0">
+                <div class="dms-modal-title" style="color:#fff"><i class="bi bi-building-add me-2"></i>New Organization</div>
+                <button type="button" class="dms-modal-close" style="color:#fff" onclick="closeModal('add-org-modal')">✕</button>
             </div>
-            <form action="{{ route('admin.organizations.store') }}" method="POST">
-                @csrf
-                <div class="modal-body">
-                    <div class="mb-3">
-                        <label class="form-label fw-medium">Organization Name <span class="text-danger">*</span></label>
-                        <input type="text" name="name" class="form-control" placeholder="e.g. Acme Corporation" required>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-medium">Organization Code <span class="text-danger">*</span></label>
-                        <input type="text" name="org_code" class="form-control" placeholder="e.g. ORG-002" required>
-                        <div class="form-text">Must be unique. Used as identifier.</div>
-                    </div>
+            <div class="dms-modal-body">
+                <div class="mb-3">
+                    <label class="form-label fw-medium">Organization Name <span class="text-danger">*</span></label>
+                    <input type="text" name="name" class="form-control" placeholder="e.g. Acme Corporation" required>
                 </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Create Organization</button>
+                <div class="mb-3">
+                    <label class="form-label fw-medium">Organization Code <span class="text-danger">*</span></label>
+                    <input type="text" name="org_code" class="form-control" placeholder="e.g. ORG-002" required>
+                    <div class="form-text">Must be unique. Used as identifier.</div>
                 </div>
-            </form>
-        </div>
+            </div>
+            <div class="dms-modal-footer">
+                <button type="button" class="btn btn-outline" onclick="closeModal('add-org-modal')">Cancel</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Create Organization</button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -184,11 +224,18 @@
 function toggleSection(id) {
     const el = document.getElementById(id);
     if (!el) return;
-    const isHidden = el.style.display === 'none' || el.style.display === '';
+    const isHidden = el.style.display === 'none' || getComputedStyle(el).display === 'none';
     el.style.display = isHidden ? 'block' : 'none';
-    // rotate chevron
     const chevron = document.getElementById('chevron-' + id);
-    if (chevron) chevron.style.transform = isHidden ? 'rotate(180deg)' : 'rotate(0)';
+    if (chevron) chevron.style.transform = isHidden ? 'rotate(90deg)' : 'rotate(0)';
+}
+
+function openSection(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.style.display = 'block';
+    const chevron = document.getElementById('chevron-' + id);
+    if (chevron) chevron.style.transform = 'rotate(90deg)';
 }
 
 function toggleAddSubDept(deptId) {
@@ -196,7 +243,31 @@ function toggleAddSubDept(deptId) {
     if (form) form.classList.toggle('show');
 }
 
-// Open all org sections by default on page load
-document.querySelectorAll('[id^="org-"]').forEach(el => el.style.display = 'block');
+document.addEventListener('DOMContentLoaded', function () {
+    // Always show org roots
+    document.querySelectorAll('[id^="org-"]').forEach(el => {
+        if (el.id.match(/^org-\d+$/)) el.style.display = 'block';
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    const expandOrg = params.get('expand_org');
+    const expandCompany = params.get('expand_company');
+    const expandOffice = params.get('expand_office');
+    const highlightDept = params.get('highlight_dept');
+
+    if (expandOrg) openSection('org-' + expandOrg);
+    if (expandCompany) openSection('company-' + expandCompany);
+    if (expandOffice) openSection('office-' + expandOffice);
+    if (highlightDept) {
+        const form = document.getElementById('subdept-form-' + highlightDept);
+        if (form) form.classList.add('show');
+        const item = form?.previousElementSibling;
+        if (item) {
+            item.style.background = '#ecfdf5';
+            item.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setTimeout(() => { item.style.background = ''; }, 2500);
+        }
+    }
+});
 </script>
 @endpush

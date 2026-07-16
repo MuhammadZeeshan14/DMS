@@ -9,51 +9,56 @@
     <span>Search</span>
 </div>
 
-<div class="card" style="padding:20px;margin-bottom:20px">
-    <form action="{{ route('search.basic') }}" method="GET" style="display:flex;gap:10px;align-items:center">
-        <input type="text" name="q" value="{{ request('q') }}" placeholder="Search documents, tags, descriptions…"
-               style="flex:1;padding:10px 14px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;outline:none">
-        <button type="submit" class="btn btn-primary">🔍 Search</button>
-        <a href="{{ route('search.advanced') }}" class="btn btn-outline">Advanced</a>
+<div class="card border-0 shadow-sm mb-4" style="padding:20px">
+    <form action="{{ route('search.basic') }}" method="GET" id="basic-search-form" class="d-flex gap-2 align-items-center flex-wrap">
+        <div class="flex-grow-1 position-relative" style="min-width:220px">
+            <i class="bi bi-search position-absolute text-muted" style="left:12px;top:50%;transform:translateY(-50%)"></i>
+            <input type="text" name="q" id="search-q-input" value="{{ request('q') }}"
+                   placeholder="Search documents, tags, descriptions…"
+                   class="form-control" style="padding-left:36px;border-radius:8px">
+        </div>
+        <button type="submit" class="btn btn-primary">
+            <i class="bi bi-search me-1"></i>Search
+        </button>
+        <a href="{{ route('search.advanced') }}" class="btn btn-outline-secondary">
+            <i class="bi bi-funnel me-1"></i>Advanced
+        </a>
+        <a href="{{ route('search.ocr') }}" class="btn btn-outline-secondary">
+            <i class="bi bi-eyeglasses me-1"></i>OCR
+        </a>
+        <button type="button" class="btn btn-outline-secondary" id="save-search-btn" title="Save this search for quick reuse">
+            <i class="bi bi-bookmark-plus me-1"></i>Save
+        </button>
+        <a href="{{ route('search.saved') }}" class="btn btn-outline-secondary" title="View saved searches">
+            <i class="bi bi-bookmarks me-1"></i>Saved
+        </a>
     </form>
+    <p class="text-muted small mb-0 mt-2">Tip: run a search, then click <strong>Save</strong> to store the keywords for later.</p>
 </div>
 
 @if(isset($results))
-    <div style="font-size:13px;color:#6b7280;margin-bottom:12px">
-        Found {{ $results->total() }} result{{ $results->total() != 1 ? 's' : '' }}
-        @if(request('q')) for "<strong>{{ request('q') }}</strong>" @endif
+    <div class="search-results-header">
+        <div class="search-results-count">
+            Found <strong>{{ $results->total() }}</strong> result{{ $results->total() != 1 ? 's' : '' }}
+            @if(request('q')) for “{{ request('q') }}” @endif
+        </div>
+        <a href="{{ route('search.saved') }}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-bookmarks me-1"></i>Saved Searches
+        </a>
     </div>
 
-    @if($results->isEmpty())
-        <div class="empty-state">
-            <div class="empty-state-icon">🔍</div>
-            <div class="empty-state-title">No results found</div>
-            <div class="empty-state-sub">Try different keywords or use advanced search.</div>
-        </div>
-    @else
-        <div class="folder-list-card">
-            @foreach($results as $file)
-            <div class="folder-list-row">
-                <div class="folder-list-left">
-                    <span class="folder-list-icon">📄</span>
-                    <div>
-                        <div class="folder-list-name">{{ $file->name }}</div>
-                        <div class="folder-list-meta">
-                            {{ $file->document_type }} &nbsp;·&nbsp;
-                            {{ number_format($file->file_size / 1024, 1) }} KB &nbsp;·&nbsp;
-                            {{ $file->created_at->format('d M Y') }}
-                            @if($file->tags) &nbsp;·&nbsp; 🏷 {{ $file->tags }} @endif
-                        </div>
-                    </div>
-                </div>
-                <div class="folder-list-actions">
-                    <a href="{{ route('files.show', $file->id) }}" class="action-btn">👁</a>
-                    <a href="{{ route('files.download', $file->id) }}" class="action-btn">⬇</a>
-                </div>
-            </div>
-            @endforeach
-        </div>
-        <div style="margin-top:16px">{{ $results->withQueryString()->links() }}</div>
+    @include('partials.file-results-table', [
+        'files'      => $results,
+        'showFolder' => true,
+        'showTags'   => true,
+        'dateLabel'  => 'Date',
+        'emptyTitle' => 'No results found',
+        'emptySub'   => 'Try different keywords or use advanced search.',
+        'emptyIcon'  => 'bi-search',
+    ])
+
+    @if($results->hasPages())
+        <div class="mt-3">{{ $results->withQueryString()->links() }}</div>
     @endif
 @endif
 @endsection

@@ -1,14 +1,15 @@
 <?php
 namespace App\Models;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Folder extends Model {
-    use SoftDeletes;
+    use HasFactory, SoftDeletes;
 
-    protected $fillable = ['parent_id','name','visibility_scope','created_by','is_deleted'];
+    protected $fillable = ['parent_id','name','color','visibility_scope','created_by','is_deleted'];
     protected $casts    = ['is_deleted' => 'boolean'];
 
     public function parent(): BelongsTo    { return $this->belongsTo(Folder::class,'parent_id'); }

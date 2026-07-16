@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use App\Models\ActivityLog;
 use App\Support\UserDataScope;
+use App\Services\EmployeeAccountService;
+use Illuminate\Support\Facades\Auth;
 
 class ProfileController extends Controller
 {
@@ -123,5 +125,36 @@ class ProfileController extends Controller
         }
 
         return redirect()->route('profile.index')->with('success', 'Profile photo removed.');
+    }
+
+    /**
+     * DELETE /profile/account
+     * Self-service account deletion — anonymizes personal data and soft-deletes the account.
+     */
+    public function deleteAccount(Request $request, EmployeeAccountService $accountService)
+    {
+        $employee = Auth::user();
+
+        $request->validate([
+            'password' => 'required|string',
+            'confirm'  => 'required|accepted',
+        ], [
+            'confirm.accepted' => 'You must confirm that you want to permanently delete your account.',
+        ]);
+
+        if (!Hash::check($request->password, $employee->password)) {
+            return back()->withErrors(['password' => 'Current password is incorrect.'])->withInput();
+        }
+
+        ActivityLog::record($employee->id, 'account_deleted', 'Employee', $employee->id, [], $request);
+
+        $accountService->deleteAndAnonymize($employee);
+
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()->route('login')
+            ->with('success', 'Your account has been deleted and your personal data has been anonymized.');
     }
 }

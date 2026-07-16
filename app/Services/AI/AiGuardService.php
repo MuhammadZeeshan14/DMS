@@ -13,18 +13,7 @@ class AiGuardService
 
     public function canProcess(File $file): bool
     {
-        if (!$this->isEnabled()) {
-            return false;
-        }
-
-        if (config('ai.skip_confidential', true)) {
-            $level = $file->getMeta('confidentiality', 'internal');
-            if ($level === 'confidential') {
-                return false;
-            }
-        }
-
-        return true;
+        return $this->skipReason($file) === null;
     }
 
     public function skipReason(File $file): ?string
@@ -37,9 +26,9 @@ class AiGuardService
             return 'confidential';
         }
 
-    /**
-     * Whether extracted text should be hidden in UI and excluded from AI/search enrichment.
-     */
+        return null;
+    }
+
     public function isConfidential(File $file): bool
     {
         return $file->getMeta('confidentiality', 'internal') === 'confidential';
@@ -49,3 +38,4 @@ class AiGuardService
     {
         return config('ai.skip_confidential', true) && $this->isConfidential($file);
     }
+}

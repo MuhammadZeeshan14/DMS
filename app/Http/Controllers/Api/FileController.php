@@ -4,7 +4,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\{ActivityLog, CustomFieldValue, DocumentPermission, File, Folder};
 use App\Services\{CheckInOutService, FileUploadService};
-use App\Support\UserDataScope;
+use App\Support\EmployeeScope;
+use App\Support\UploadedDocumentRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -31,6 +32,12 @@ class FileController extends Controller
             'effective_date'=> 'nullable|date',
             'expiry_date'   => 'nullable|date',
             'confidentiality'=>'nullable|in:public,internal,confidential',
+            'owner_name'    => 'nullable|string|max:255',
+            'file_id'       => 'nullable|string|max:100',
+            'file_date'     => 'nullable|date',
+            'barcode_value' => 'nullable|string|max:255',
+            'reference_number' => 'nullable|string|max:255',
+            'remarks'       => 'nullable|string|max:2000',
             'permissions'   => 'nullable|array',
             'permissions.*.employee_id'=>'required_with:permissions|exists:employees,id',
             'permissions.*.permission' =>'required_with:permissions|in:view,download,edit,admin',
@@ -38,6 +45,13 @@ class FileController extends Controller
 
         $folder = Folder::findOrFail($request->folder_id);
         $this->authorize('view', $folder);
+
+        if ($request->file('file')?->getSize() === 0) {
+            return response()->json([
+                'message' => 'The file is empty. Please choose a file with content.',
+                'errors'  => ['file' => ['The file is empty. Please choose a file with content.']],
+            ], 422);
+        }
 
         $result = $this->svc->upload($request->file('file'), $request->all(), $request->user()->id);
         ActivityLog::record('upload', $result['file'], [
@@ -49,8 +63,39 @@ class FileController extends Controller
             'data'           => $this->formatFile($result['file']),
             'is_duplicate'   => $result['is_duplicate'],
             'is_new_version' => $result['is_new_version'],
-            'message'        => $result['is_duplicate'] ? 'Duplicate detected.' : ($result['is_new_version'] ? 'New version uploaded.' : 'File uploaded.'),
+            'message'        => $this->uploadMessage($result),
         ], $result['is_duplicate'] ? 200 : 201);
+    }
+
+    private function uploadMessage(array $result): string
+    {
+        if ($result['is_duplicate']) {
+            return 'Duplicate detected.';
+        }
+        if ($result['is_new_version']) {
+            return 'New version uploaded.';
+        }
+
+        $status = $result['file']->approval_status ?? 'published';
+        if ($status === 'published') {
+            return 'File uploaded.';
+        }
+        if ($status === 'pending_system') {
+            return 'File submitted — awaiting system administrator approval.';
+        }
+
+        return 'File submitted — awaiting department approval.';
+    }
+
+    public function rollback(Request $request, File $file): JsonResponse
+    {
+        $this->authorize('update', $file);
+        $rolled = $this->checkInOutSvc->rollback($file, $request->user()->id);
+
+        return response()->json([
+            'data'    => $this->formatFile($rolled->fresh(['metadata', 'folder', 'uploadedBy'])),
+            'message' => "Restored as new version v{$rolled->version} from v{$file->version}.",
+        ]);
     }
 
     public function index(Request $request): JsonResponse
@@ -68,7 +113,7 @@ class FileController extends Controller
         $files = $q->orderByDesc('created_at')->paginate(20);
 
         return response()->json([
-            'data' => $files->items(),
+            'data' => collect($files->items())->map(fn ($f) => $this->formatFile($f))->values(),
             'meta' => [
                 'total'        => $files->total(),
                 'current_page' => $files->currentPage(),
@@ -91,8 +136,8 @@ class FileController extends Controller
     {
         $this->authorize('download', $file);
 
-        if ($file->virus_scan_status === 'infected') {
-            return response()->json(['message' => 'File flagged by virus scan.'], 403);
+        if (! $file->virusScanAllowsAccess()) {
+            return response()->json(['message' => $file->virusScanBlockMessage()], 403);
         }
 
         $file->setMeta('download_count', (int) $file->getMeta('download_count', 0) + 1);
@@ -123,6 +168,12 @@ class FileController extends Controller
             'effective_date' => 'nullable|date',
             'expiry_date'    => 'nullable|date',
             'confidentiality'=> 'sometimes|in:public,internal,confidential',
+            'barcode_value'  => 'nullable|string|max:255',
+            'reference_number' => 'nullable|string|max:255',
+            'remarks'        => 'nullable|string|max:2000',
+            'file_id'        => 'nullable|string|max:100',
+            'owner_name'     => 'nullable|string|max:255',
+            'file_date'      => 'nullable|date',
         ]);
 
         if (isset($v['name'])) {
@@ -154,11 +205,25 @@ class FileController extends Controller
     {
         $this->authorize('share', $file);
         $v = $request->validate([
-            'permissions'               => 'required|array',
-            'permissions.*.employee_id' => 'required|exists:employees,id',
-            'permissions.*.permission'  => 'required|in:view,download,edit,admin',
+            'permissions'               => 'nullable|array',
+            'permissions.*.employee_id' => 'required_with:permissions|exists:employees,id',
+            'permissions.*.permission'  => 'required_with:permissions|in:view,download,edit,admin',
+            'revoke_employee_ids'       => 'nullable|array',
+            'revoke_employee_ids.*'     => 'integer|exists:employees,id',
         ]);
-        $this->svc->assignPermissions($file, $v['permissions'], $request->user()->id);
+        if (!empty($v['revoke_employee_ids'])) {
+            EmployeeScope::assertShareableEmployeeIds($request->user(), $v['revoke_employee_ids']);
+            DocumentPermission::where('file_id', $file->id)
+                ->whereIn('employee_id', $v['revoke_employee_ids'])
+                ->delete();
+        }
+        if (!empty($v['permissions'])) {
+            EmployeeScope::assertShareableEmployeeIds(
+                $request->user(),
+                array_column($v['permissions'], 'employee_id')
+            );
+            $this->svc->assignPermissions($file, $v['permissions'], $request->user()->id, $request->user());
+        }
         ActivityLog::record('share', $file);
 
         return response()->json(['data' => $this->formatFile($file->fresh(['permissions.employee']))]);
@@ -173,6 +238,28 @@ class FileController extends Controller
             'data'             => $h->map(fn ($f) => $this->formatFile($f)),
             'current_version'  => $file->version,
             'total_versions'   => $h->count(),
+        ]);
+    }
+
+    public function compare(Request $request, File $file): JsonResponse
+    {
+        $this->authorize('view', $file);
+        $request->validate([
+            'version_a' => 'required|integer|exists:files,id',
+            'version_b' => 'required|integer|exists:files,id|different:version_a',
+        ]);
+
+        $a = File::findOrFail($request->integer('version_a'));
+        $b = File::findOrFail($request->integer('version_b'));
+
+        // Ensure both versions are in this document's history chain
+        $historyIds = $file->getVersionHistory()->pluck('id')->all();
+        if (!in_array($a->id, $historyIds, true) || !in_array($b->id, $historyIds, true)) {
+            return response()->json(['message' => 'Both versions must belong to this document.'], 422);
+        }
+
+        return response()->json([
+            'data' => $this->checkInOutSvc->compare($a, $b),
         ]);
     }
 
@@ -200,7 +287,7 @@ class FileController extends Controller
         $this->authorize('checkin', $file);
 
         if ($request->hasFile('file')) {
-            $request->validate(['file' => 'required|file|max:51200']);
+            $request->validate(['file' => UploadedDocumentRules::validationRule()]);
             $newFile = $this->checkInOutSvc->checkIn(
                 $file,
                 $request->file('file'),
@@ -239,6 +326,8 @@ class FileController extends Controller
             'version'           => $f->version,
             'is_latest'         => $f->is_latest_version,
             'virus_scan_status' => $f->virus_scan_status,
+            'approval_status'   => $f->approval_status ?? 'published',
+            'rejection_reason'  => $f->rejection_reason,
             'is_deleted'        => $f->is_deleted,
             'is_checked_out'    => !empty($f->checked_out_by),
             'checked_out_by'    => $f->checked_out_by,

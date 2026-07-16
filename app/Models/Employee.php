@@ -10,13 +10,14 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
 class Employee extends Authenticatable
 {
-    use HasApiTokens, Notifiable, SoftDeletes;
+    use HasApiTokens, HasFactory, Notifiable, SoftDeletes;
 
     protected $table = 'employees';
 
@@ -26,7 +27,14 @@ class Employee extends Authenticatable
         'photo_path', 'is_active', 'is_deleted', 'last_login_at', 'created_by',
     ];
 
-    protected $hidden = ['password', 'remember_token'];
+    protected $hidden = [
+        'password',
+        'remember_token',
+        'failed_login_count',
+        'account_locked_at',
+        'last_login_ip',
+        'created_by',
+    ];
 
     protected $casts = [
         'is_active'     => 'boolean',
@@ -76,12 +84,24 @@ class Employee extends Authenticatable
     }
 
     /**
-     * Convenience helper used in controllers and Blade views.
-     * Returns true if this employee has any admin-level permission.
+     * System administrator — full org control (not department managers).
+     * Requires the Admin role or manage_organizations; manage_employees alone
+     * is a department-admin capability and must not unlock system admin UI.
      */
     public function isAdmin(): bool
     {
-        return $this->hasAnyPermission('manage_employees', 'manage_roles', 'manage_organizations');
+        $this->loadMissing('roles');
+
+        return $this->roles->contains('role_name', 'Admin')
+            || $this->hasPermission('manage_organizations');
+    }
+
+    /** Department-level administrator (Manager role). */
+    public function isDeptAdmin(): bool
+    {
+        $this->loadMissing('roles');
+
+        return $this->roles->contains('role_name', 'Manager');
     }
 
     /**

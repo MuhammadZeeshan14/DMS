@@ -62,7 +62,7 @@ class ProcessBulkFileJob implements ShouldQueue
             ]);
 
             BulkUploadBatch::where('id', $item->batch_id)->increment('failed_files');
-            Log::error("Bulk file failed: {$item->original_filename}", ['error' => $e->getMessage()]);
+            Log::error('Bulk upload item failed', ['item_id' => $item->id, 'batch_id' => $item->batch_id]);
 
         } finally {
             // Clean up temp file

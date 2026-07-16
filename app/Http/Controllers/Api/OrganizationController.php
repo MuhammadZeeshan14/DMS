@@ -3,6 +3,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\{Organization, Company, Office, Department, SubDepartment};
+use App\Support\ScopedRouteBindings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -51,11 +52,13 @@ class OrganizationController extends Controller
         return response()->json(['data'=>Company::create($d),'message'=>'Company created.'],201);
     }
     public function updateCompany(Request $request, Organization $organization, Company $company): JsonResponse {
+        ScopedRouteBindings::assertCompanyInOrganization($organization, $company);
         $d=$request->validate(['name'=>'sometimes|string|max:255','company_code'=>'sometimes|string|max:20|unique:companies,company_code,'.$company->id,'address'=>'nullable|string','phone'=>'nullable|string|max:20','email'=>'nullable|email','is_active'=>'sometimes|boolean']);
         $company->update($d);
         return response()->json(['data'=>$company]);
     }
     public function destroyCompany(Organization $organization, Company $company): JsonResponse {
+        ScopedRouteBindings::assertCompanyInOrganization($organization, $company);
         $company->update(['is_deleted'=>true]); $company->delete();
         return response()->json(['message'=>'Company deleted.']);
     }
@@ -70,10 +73,12 @@ class OrganizationController extends Controller
         return response()->json(['data'=>Office::create($d),'message'=>'Office created.'],201);
     }
     public function updateOffice(Request $request, Company $company, Office $office): JsonResponse {
+        ScopedRouteBindings::assertOfficeInCompany($company, $office);
         $office->update($request->validate(['name'=>'sometimes|string|max:255','location'=>'nullable|string|max:255','is_active'=>'sometimes|boolean']));
         return response()->json(['data'=>$office]);
     }
     public function destroyOffice(Company $company, Office $office): JsonResponse {
+        ScopedRouteBindings::assertOfficeInCompany($company, $office);
         $office->update(['is_deleted'=>true]); $office->delete();
         return response()->json(['message'=>'Office deleted.']);
     }
@@ -88,10 +93,12 @@ class OrganizationController extends Controller
         return response()->json(['data'=>Department::create($d),'message'=>'Department created.'],201);
     }
     public function updateDepartment(Request $request, Office $office, Department $department): JsonResponse {
+        ScopedRouteBindings::assertDepartmentInOffice($office, $department);
         $department->update($request->validate(['name'=>'sometimes|string|max:255','is_active'=>'sometimes|boolean']));
         return response()->json(['data'=>$department]);
     }
     public function destroyDepartment(Office $office, Department $department): JsonResponse {
+        ScopedRouteBindings::assertDepartmentInOffice($office, $department);
         $department->update(['is_deleted'=>true]); $department->delete();
         return response()->json(['message'=>'Department deleted.']);
     }
@@ -106,10 +113,12 @@ class OrganizationController extends Controller
         return response()->json(['data'=>SubDepartment::create($d),'message'=>'Sub-department created.'],201);
     }
     public function updateSubDepartment(Request $request, Department $department, SubDepartment $subDepartment): JsonResponse {
+        ScopedRouteBindings::assertSubDepartmentInDepartment($department, $subDepartment);
         $subDepartment->update($request->validate(['name'=>'sometimes|string|max:255','is_active'=>'sometimes|boolean']));
         return response()->json(['data'=>$subDepartment]);
     }
     public function destroySubDepartment(Department $department, SubDepartment $subDepartment): JsonResponse {
+        ScopedRouteBindings::assertSubDepartmentInDepartment($department, $subDepartment);
         $subDepartment->update(['is_deleted'=>true]); $subDepartment->delete();
         return response()->json(['message'=>'Sub-department deleted.']);
     }

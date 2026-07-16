@@ -38,7 +38,7 @@ class BarcodeReaderJob implements ShouldQueue
             $file->setMeta('barcode_value', $barcodeValue);
             $file->setMeta('barcode_count', count($output));
 
-            Log::info("Barcode found", ['file_id' => $file->id, 'value' => $barcodeValue]);
+            Log::info('Barcode found', ['file_id' => $file->id]);
 
             // Try auto-routing
             $classifyService->applyRoutingRules($file, $barcodeValue);

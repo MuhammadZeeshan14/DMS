@@ -50,7 +50,8 @@
                     </th>
                     <th>Folder Name</th>
                     <th>Sub-folders</th>
-                    <th>Files</th>
+                    <th>Files (tree)</th>
+                    <th>Size</th>
                     <th>Created</th>
                     <th class="text-end pe-3">Actions</th>
                 </tr>
@@ -71,6 +72,7 @@
                     </td>
                     <td><span class="text-muted small">{{ $folder->sub_folder_count }} sub-folder{{ $folder->sub_folder_count != 1 ? 's':'' }}</span></td>
                     <td><span class="text-muted small"><i class="bi bi-file me-1"></i>{{ $folder->total_files }}</span></td>
+                    <td class="text-muted small text-nowrap">{{ $folder->total_size ?? '0 B' }}</td>
                     <td class="text-muted small">{{ $folder->created_at->format('d M Y') }}</td>
                     <td class="text-end pe-3">
                         <div class="d-flex gap-1 justify-content-end">

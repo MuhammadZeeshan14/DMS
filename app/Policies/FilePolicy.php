@@ -9,12 +9,12 @@ class FilePolicy
 {
     public function view(Employee $e, File $f): bool
     {
-        return $e->hasPermission('view_files') && UserDataScope::canAccessFile($e, $f);
+        return $e->hasPermission('view_files') && UserDataScope::canAccessFile($e, $f, 'view');
     }
 
     public function download(Employee $e, File $f): bool
     {
-        return $e->hasPermission('download_files') && UserDataScope::canAccessFile($e, $f);
+        return $e->hasPermission('download_files') && UserDataScope::canAccessFile($e, $f, 'download');
     }
 
     public function update(Employee $e, File $f): bool
@@ -23,17 +23,17 @@ class FilePolicy
             return false;
         }
 
-        return UserDataScope::canAccessFile($e, $f);
+        return UserDataScope::canAccessFile($e, $f, 'edit');
     }
 
     public function delete(Employee $e, File $f): bool
     {
-        return $e->hasPermission('delete_files') && UserDataScope::canAccessFile($e, $f);
+        return $e->hasPermission('delete_files') && UserDataScope::canAccessFile($e, $f, 'admin');
     }
 
     public function share(Employee $e, File $f): bool
     {
-        return $e->hasPermission('manage_permissions') && UserDataScope::canAccessFile($e, $f);
+        return $e->hasPermission('manage_permissions') && UserDataScope::canAccessFile($e, $f, 'admin');
     }
 
     public function create(Employee $e): bool
@@ -43,11 +43,11 @@ class FilePolicy
 
     public function checkin(Employee $e, File $f): bool
     {
-        if (!UserDataScope::canAccessFile($e, $f)) {
+        if (!UserDataScope::canAccessFile($e, $f, 'edit')) {
             return false;
         }
 
-        return $f->checked_out_by === $e->id || ($e->hasPermission('edit_files') && (int) $f->uploaded_by === (int) $e->id);
+        return $f->checked_out_by === $e->id || (int) $f->uploaded_by === (int) $e->id;
     }
 
     public function checkout(Employee $e, File $f): bool

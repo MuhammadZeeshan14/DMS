@@ -7,9 +7,13 @@ use ZipArchive;
 /**
  * Cross-platform text extraction from uploaded documents.
  * Uses pure PHP where possible (DOCX, TXT) so Windows/XAMPP works without shell tools.
+ * Tesseract / Poppler are resolved via config paths, PATH, then common install folders.
  */
 class DocumentTextExtractor
 {
+    /** @var array<string, string|null> */
+    private array $binaryCache = [];
+
     /**
      * @return array<string, mixed>  Metadata keys: ocr_text, word_count, ocr_engine, page_count, etc.
      */
@@ -29,24 +33,59 @@ class DocumentTextExtractor
         };
     }
 
+    public function isSupported(string $ext, ?string $mime = null): bool
+    {
+        $ext  = strtolower($ext);
+        $mime = $mime ?? '';
+
+        return $ext === 'pdf' || str_contains($mime, 'pdf')
+            || in_array($ext, ['doc', 'docx', 'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'webp', 'txt', 'csv', 'log'], true)
+            || str_contains($mime, 'word')
+            || str_contains($mime, 'wordprocessingml')
+            || str_contains($mime, 'image/')
+            || str_contains($mime, 'text/');
+    }
+
+    public function requiresExternalTools(string $ext, ?string $mime = null): bool
+    {
+        $ext  = strtolower($ext);
+        $mime = $mime ?? '';
+
+        if (in_array($ext, ['txt', 'csv', 'log', 'docx'], true) || str_contains($mime, 'wordprocessingml')) {
+            return false;
+        }
+
+        return $ext === 'pdf'
+            || str_contains($mime, 'pdf')
+            || in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'webp'], true)
+            || str_contains($mime, 'image/');
+    }
+
+    /** Public resolver for health checks (quoted path or command name). */
+    public function resolveBinaryPath(string $command): ?string
+    {
+        return $this->resolveBinary($command);
+    }
+
     private function extractPdf(string $path): array
     {
         $meta = [];
 
-        if ($this->commandAvailable('pdftotext')) {
-            $text = shell_exec('pdftotext ' . escapeshellarg($path) . ' - 2>nul');
-            if (!$text) {
-                $text = shell_exec('pdftotext ' . escapeshellarg($path) . ' - 2>/dev/null');
-            }
+        $pdftotext = $this->resolveBinary('pdftotext');
+        if ($pdftotext) {
+            $text = $this->shell($pdftotext . ' ' . escapeshellarg($path) . ' -');
             if ($text && strlen(trim($text)) > 0) {
                 $meta['ocr_text']   = substr(trim($text), 0, 100000);
                 $meta['word_count'] = str_word_count($text);
+                $meta['ocr_engine'] = 'pdftotext';
             }
         }
 
-        if (empty($meta['ocr_text']) && $this->tesseractAvailable() && $this->commandAvailable('pdftoppm')) {
+        $tesseract = $this->resolveBinary('tesseract');
+        $pdftoppm  = $this->resolveBinary('pdftoppm');
+        if (empty($meta['ocr_text']) && $tesseract && $pdftoppm) {
             $tmpBase = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dms_pdf_' . uniqid();
-            shell_exec('pdftoppm -r 200 -l 1 ' . escapeshellarg($path) . ' ' . escapeshellarg($tmpBase) . ' 2>nul');
+            $this->shell($pdftoppm . ' -r 200 -l 1 ' . escapeshellarg($path) . ' ' . escapeshellarg($tmpBase));
             $candidate = $tmpBase . '-1.ppm';
             if (!file_exists($candidate)) {
                 $candidate = $tmpBase . '-01.ppm';
@@ -62,9 +101,9 @@ class DocumentTextExtractor
             }
         }
 
-        if ($this->commandAvailable('pdfinfo')) {
-            $info = shell_exec('pdfinfo ' . escapeshellarg($path) . ' 2>nul')
-                ?: shell_exec('pdfinfo ' . escapeshellarg($path) . ' 2>/dev/null');
+        $pdfinfo = $this->resolveBinary('pdfinfo');
+        if ($pdfinfo) {
+            $info = $this->shell($pdfinfo . ' ' . escapeshellarg($path));
             if ($info && preg_match('/Pages:\s+(\d+)/', $info, $m)) {
                 $meta['page_count'] = (int) $m[1];
             }
@@ -79,7 +118,6 @@ class DocumentTextExtractor
             return $this->extractDocx($path);
         }
 
-        // Legacy .doc requires external tools — not available on most Windows dev setups.
         return [];
     }
 
@@ -118,22 +156,14 @@ class DocumentTextExtractor
 
     private function extractImage(string $path): array
     {
-        if (!$this->tesseractAvailable()) {
+        if (!$this->resolveBinary('tesseract')) {
             return [];
         }
 
         $meta = [];
-
-        if ($this->commandAvailable('identify')) {
-            $identify = shell_exec('identify -format "%wx%h" ' . escapeshellarg($path) . ' 2>nul')
-                ?: shell_exec('identify -format "%wx%h" ' . escapeshellarg($path) . ' 2>/dev/null');
-            if ($identify) {
-                $meta['image_dimensions'] = trim($identify);
-            }
-        }
-
         $ocrText = $this->runTesseract($path);
-        if ($ocrText && strlen(trim($ocrText)) > 10) {
+        // Require a few characters so blank/failed OCR does not skip indexing forever.
+        if ($ocrText && strlen(trim($ocrText)) > 3) {
             $meta['ocr_text']   = substr(trim($ocrText), 0, 100000);
             $meta['word_count'] = str_word_count($ocrText);
             $meta['ocr_engine'] = 'tesseract';
@@ -158,12 +188,16 @@ class DocumentTextExtractor
 
     private function runTesseract(string $imagePath): ?string
     {
-        $outBase = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dms_tess_' . uniqid();
-        shell_exec('tesseract ' . escapeshellarg($imagePath) . ' ' . escapeshellarg($outBase) . ' -l eng 2>nul');
-        $outFile = $outBase . '.txt';
-        if (!file_exists($outFile)) {
-            shell_exec('tesseract ' . escapeshellarg($imagePath) . ' ' . escapeshellarg($outBase) . ' -l eng 2>/dev/null');
+        $tesseract = $this->resolveBinary('tesseract');
+        if (!$tesseract) {
+            return null;
         }
+
+        $lang = preg_replace('/[^a-z0-9_+-]/i', '', (string) config('ocr.default_lang', 'eng')) ?: 'eng';
+        $outBase = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dms_tess_' . uniqid();
+        $this->shell($tesseract . ' ' . escapeshellarg($imagePath) . ' ' . escapeshellarg($outBase) . ' -l ' . escapeshellarg($lang));
+        $outFile = $outBase . '.txt';
+
         if (file_exists($outFile)) {
             $text = file_get_contents($outFile);
             @unlink($outFile);
@@ -173,26 +207,53 @@ class DocumentTextExtractor
         return null;
     }
 
-    private function tesseractAvailable(): bool
+    /**
+     * Resolve an external binary: .env absolute path → system PATH only.
+     * Do not hard-code machine-specific folders (production paths differ).
+     */
+    private function resolveBinary(string $command): ?string
     {
-        return $this->commandAvailable('tesseract');
+        if (array_key_exists($command, $this->binaryCache)) {
+            return $this->binaryCache[$command];
+        }
+
+        $configured = trim((string) config("ocr.binaries.{$command}", ''));
+        if ($configured !== '' && is_file($configured)) {
+            return $this->binaryCache[$command] = $this->quoteBinary($configured);
+        }
+
+        if ($this->commandOnPath($command)) {
+            return $this->binaryCache[$command] = $command;
+        }
+
+        return $this->binaryCache[$command] = null;
     }
 
-    private function commandAvailable(string $command): bool
+    private function commandOnPath(string $command): bool
     {
-        static $cache = [];
-
-        if (array_key_exists($command, $cache)) {
-            return $cache[$command];
-        }
-
         if (PHP_OS_FAMILY === 'Windows') {
             exec('where ' . escapeshellarg($command) . ' 2>nul', $out, $code);
-            $cache[$command] = $code === 0 && !empty($out);
-        } else {
-            $cache[$command] = !empty(shell_exec('which ' . escapeshellarg($command) . ' 2>/dev/null'));
+            return $code === 0 && !empty($out);
         }
 
-        return $cache[$command];
+        return !empty(shell_exec('which ' . escapeshellarg($command) . ' 2>/dev/null'));
+    }
+
+    private function quoteBinary(string $path): string
+    {
+        // Quote paths with spaces for safe shell_exec usage.
+        if (str_contains($path, ' ') && !str_starts_with($path, '"')) {
+            return '"' . $path . '"';
+        }
+
+        return $path;
+    }
+
+    private function shell(string $cmd): ?string
+    {
+        $null = PHP_OS_FAMILY === 'Windows' ? '2>nul' : '2>/dev/null';
+        $out  = shell_exec($cmd . ' ' . $null);
+
+        return is_string($out) ? $out : null;
     }
 }

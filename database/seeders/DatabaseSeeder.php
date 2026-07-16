@@ -56,12 +56,23 @@ class DefaultSetupSeeder extends Seeder
         $sub = SubDepartment::firstOrCreate(['department_id'=>$dept->id,'name'=>'IT'],['is_active'=>true,'is_deleted'=>false]);
 
         if (!Employee::where('email','admin@dms.local')->exists()) {
+            $password = env('SEED_ADMIN_PASSWORD');
+            if (empty($password)) {
+                if (app()->environment('local')) {
+                    $password = 'Admin@12345';
+                    $this->command->warn('  ⚠ Using local dev default password — set SEED_ADMIN_PASSWORD in .env for production seeding.');
+                } else {
+                    $this->command->error('SEED_ADMIN_PASSWORD is required when seeding outside local environment.');
+                    return;
+                }
+            }
+
             $admin = Employee::create([
                 'sub_department_id' => $sub->id,
                 'employee_code'     => 'EMP-0001',
                 'name'              => 'System Administrator',
                 'email'             => 'admin@dms.local',
-                'password'          => Hash::make('Admin@12345'),
+                'password'          => Hash::make($password),
                 'designation'       => 'System Administrator',
                 'employment_status' => 'active',
                 'is_active'         => true,
@@ -73,8 +84,8 @@ class DefaultSetupSeeder extends Seeder
             $rows = [];
             foreach ($allPerms as $p) $rows[$p->id] = ['data_scope'=>'all_org'];
             $admin->permissions()->sync($rows);
-            $this->command->info('✓ Admin created: admin@dms.local / Admin@12345');
-            $this->command->warn('  ⚠ Change this password immediately!');
+            $this->command->info('✓ Admin created: admin@dms.local');
+            $this->command->warn('  ⚠ Change this password immediately after first login.');
         }
         $this->command->info('✓ Default org hierarchy created.');
     }

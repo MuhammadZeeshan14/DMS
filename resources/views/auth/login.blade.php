@@ -95,10 +95,10 @@ async function doLogin() {
     if (!email || !password) { errEl.textContent = 'Please enter your email and password.'; errEl.classList.add('show'); return; }
     btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Signing in…';
     try {
-        const res = await fetch('/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content }, body: JSON.stringify({ email, password }) });
+        const res = await fetch('/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content }, credentials: 'same-origin', body: JSON.stringify({ email, password }) });
         const data = await res.json();
         if (!res.ok) { errEl.textContent = data.message || 'Login failed. Check your credentials.'; errEl.classList.add('show'); return; }
-        if (data.token) localStorage.setItem('dms_token', data.token);
+        localStorage.removeItem('dms_token');
         window.location.href = data.redirect || '/dashboard';
     } catch (e) { errEl.textContent = 'Network error. Please try again.'; errEl.classList.add('show'); }
     finally { btn.disabled = false; btn.innerHTML = 'Sign In'; }

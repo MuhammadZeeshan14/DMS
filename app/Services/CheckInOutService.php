@@ -121,4 +121,67 @@ class CheckInOutService
 
         return $rolled;
     }
+
+    /**
+     * Compare two versions of the same document (metadata + OCR/text snippet).
+     */
+    public function compare(File $versionA, File $versionB): array
+    {
+        $versionA->loadMissing(['uploadedBy', 'metadata']);
+        $versionB->loadMissing(['uploadedBy', 'metadata']);
+
+        if ($versionA->name !== $versionB->name || (int) $versionA->folder_id !== (int) $versionB->folder_id) {
+            abort(422, 'Versions must belong to the same document.');
+        }
+
+        $fields = [
+            'version'       => [$versionA->version, $versionB->version],
+            'file_size'     => [$versionA->file_size, $versionB->file_size],
+            'checksum'      => [$versionA->checksum, $versionB->checksum],
+            'document_type' => [$versionA->document_type, $versionB->document_type],
+            'file_type'     => [$versionA->file_type, $versionB->file_type],
+            'uploaded_by'   => [$versionA->uploadedBy?->name, $versionB->uploadedBy?->name],
+            'created_at'    => [
+                optional($versionA->created_at)->toDateTimeString(),
+                optional($versionB->created_at)->toDateTimeString(),
+            ],
+        ];
+
+        $metaKeys = ['description', 'tags', 'confidentiality', 'file_id', 'ocr_engine', 'word_count'];
+        $metaDiff = [];
+        foreach ($metaKeys as $key) {
+            $a = $versionA->getMeta($key);
+            $b = $versionB->getMeta($key);
+            if ($a !== $b) {
+                $metaDiff[$key] = [$a, $b];
+            }
+        }
+
+        $ocrA = (string) ($versionA->getMeta('ocr_text') ?? '');
+        $ocrB = (string) ($versionB->getMeta('ocr_text') ?? '');
+        $textChanged = $ocrA !== $ocrB;
+
+        return [
+            'version_a' => [
+                'id'      => $versionA->id,
+                'version' => $versionA->version,
+                'name'    => $versionA->name,
+            ],
+            'version_b' => [
+                'id'      => $versionB->id,
+                'version' => $versionB->version,
+                'name'    => $versionB->name,
+            ],
+            'fields'        => $fields,
+            'metadata_diff' => $metaDiff,
+            'text'          => [
+                'changed'     => $textChanged,
+                'a_preview'   => mb_substr($ocrA, 0, 1500),
+                'b_preview'   => mb_substr($ocrB, 0, 1500),
+                'a_length'    => mb_strlen($ocrA),
+                'b_length'    => mb_strlen($ocrB),
+            ],
+            'identical' => empty($metaDiff) && !$textChanged && $versionA->checksum === $versionB->checksum,
+        ];
+    }
 }

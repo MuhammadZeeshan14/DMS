@@ -43,8 +43,11 @@ class AutoIndexJob implements ShouldQueue
             }
         }
 
-        // Include barcode value if present
         $parts[] = $file->getMeta('barcode_value');
+        $parts[] = $file->getMeta('reference_number');
+        $parts[] = $file->getMeta('remarks');
+        $parts[] = $file->getMeta('file_id');
+        $parts[] = $file->getMeta('owner_name');
 
         $searchableText = implode(' ', array_filter($parts));
 

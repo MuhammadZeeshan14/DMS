@@ -13,13 +13,11 @@ window.onerror = function (msg, url, line) {
   console.error("🔥 JS CRASH:", msg, "at line:", line);
 };
 const API = '/api/v1';
-/** Return auth headers (Sanctum token stored in localStorage) */
+/** Auth via session cookie (Sanctum stateful) — credentials sent on same-origin requests only */
 function authHeaders(extra = {}) {
-  const token = localStorage.getItem('dms_token');
   return {
     'Accept': 'application/json',
     'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content ?? '',
-    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
     ...extra,
   };
 }
@@ -27,7 +25,7 @@ function authHeaders(extra = {}) {
 /** Generic JSON fetch wrapper */
 async function api(method, path, body = null, isFormData = false) {
   const headers = isFormData ? authHeaders() : authHeaders({ 'Content-Type': 'application/json' });
-  const opts = { method, headers };
+  const opts = { method, headers, credentials: 'same-origin' };
   if (body) opts.body = isFormData ? body : JSON.stringify(body);
   const res = await fetch(`${API}${path}`, opts);
   const json = await res.json().catch(() => ({}));
@@ -156,7 +154,6 @@ function closeOnOverlay(e, id) {
 let _currentFolderId = null;
 
 function openUploadModal(folderId = null) {
-  // console.log("hello");
   _currentFolderId = folderId;
   // FIXED: Always write the resolved folder_id into the hidden input immediately.
   // This is the single source of truth — the visible <select> has no name attr
@@ -287,6 +284,18 @@ function autoGenerateFileId(name) {
   if (el && !el.value) el.value = `${base}-${ts}`;
 }
 
+/** Generate a barcode value for the upload form (optional; server can also generate later) */
+function generateBarcodeValue() {
+  const el = document.getElementById('barcode-value-input');
+  if (!el) return;
+  const fileId = document.getElementById('file-id-input')?.value?.trim();
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, '');
+  el.value = fileId || `BC-${stamp}-${rand}`;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  toast('Barcode value generated. You can still edit it.', 'success');
+}
+
 /** Check file ID uniqueness */
 async function checkFileId() {
   const el = document.getElementById('file-id-input');
@@ -314,22 +323,48 @@ async function loadCustomFields(docType) {
   section.style.display = 'block';
   if (label) label.textContent = docType;
   try {
-    // Custom field definitions are type-specific — we don't have a dedicated endpoint
-    // so we render well-known fields per type and enhance with API data
-    const builtIn = getBuiltInCustomFields(docType);
+    let fields = [];
+    try {
+      const res = await fetch(`/api/custom-fields?document_type=${encodeURIComponent(docType)}`, {
+        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin',
+      });
+      if (res.ok) {
+        const json = await res.json();
+        fields = json.data || [];
+      }
+    } catch (_) { /* fall back to built-ins */ }
+
+    if (!fields.length) {
+      fields = getBuiltInCustomFields(docType);
+    }
+
     container.innerHTML = '';
-    builtIn.forEach(f => {
+    fields.forEach(f => {
       const div = document.createElement('div');
       div.className = 'form-group';
-      div.innerHTML = `
-        <label class="form-label">${f.label}${f.required ? ' <span class="req">*</span>' : ''}</label>
-        ${f.type === 'select'
-          ? `<select class="form-control form-select" name="custom_${f.key}">${f.options.map(o=>`<option>${o}</option>`).join('')}</select>`
-          : `<input class="form-control" type="${f.type}" name="custom_${f.key}" placeholder="${f.placeholder ?? ''}">`
-        }`;
+      const req = f.required ? ' <span class="req">*</span>' : '';
+      const opts = f.options || [];
+      const inputType = f.type === 'select' || f.type === 'dropdown' ? 'select'
+        : (f.type === 'textarea' ? 'textarea' : (f.type || 'text'));
+      let control = '';
+      if (inputType === 'select') {
+        control = `<select class="form-control form-select" name="custom_${f.key}"${f.required ? ' required' : ''}>`
+          + `<option value="">—</option>`
+          + opts.map(o => `<option value="${escapeHtml(String(o))}">${escapeHtml(String(o))}</option>`).join('')
+          + `</select>`;
+      } else if (inputType === 'textarea') {
+        control = `<textarea class="form-control" name="custom_${f.key}" rows="2" placeholder="${escapeHtml(f.placeholder || '')}"${f.required ? ' required' : ''}></textarea>`;
+      } else if (inputType === 'checkbox') {
+        control = `<label style="font-size:13px;display:flex;gap:8px;align-items:center"><input type="checkbox" name="custom_${f.key}" value="1"> Yes</label>`;
+      } else {
+        const t = ['number','date','email','url'].includes(inputType) ? inputType : 'text';
+        control = `<input class="form-control" type="${t}" name="custom_${f.key}" placeholder="${escapeHtml(f.placeholder || '')}"${f.required ? ' required' : ''}>`;
+      }
+      div.innerHTML = `<label class="form-label">${escapeHtml(f.label || f.key)}${req}</label>${control}`;
       container.appendChild(div);
     });
-    if (!builtIn.length) section.style.display = 'none';
+    if (!fields.length) section.style.display = 'none';
   } catch { section.style.display = 'none'; }
 }
 
@@ -366,7 +401,6 @@ function showOcrHint(ext) {
 
 /** Populate folder dropdown in upload modal */
 async function populateFolderDropdown(currentFolderId = null) {
-  // console.log('hi beenish');
   const sel  = document.getElementById('folder-select-visible');
   const row  = document.getElementById('folder-select-row');
   const hint = document.getElementById('folder-select-hint');
@@ -384,15 +418,12 @@ async function populateFolderDropdown(currentFolderId = null) {
   if (row)  row.style.display  = '';
   if (hint) hint.style.display = 'none';
   sel.innerHTML = '<option value="">— Loading folders… —</option>';
-  // console.log("HI");
   try {
-    // console.log("hi");
     const data = await api('GET', '/dropdowns/folders');
     if (!data || data.length === 0) {
       sel.innerHTML = '<option value="">— No folders found. Create one first. —</option>';
       return;
     }
-    // console.log("YES"+ data);
     sel.innerHTML = '<option value="">— Select target folder —</option>';
     data.forEach(f => {
       const opt = new Option(f.name, f.id);
@@ -413,7 +444,7 @@ function renderMultiFileList() {
   container.innerHTML = _multiFiles.map((f, i) => `
     <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f3f4f6;font-size:13px">
       <span>📄</span>
-      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.name}</span>
+      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(f.name)}</span>
       <span style="color:#9ca3af">${fmtSize(f.size)}</span>
       <button type="button" onclick="removeMultiFile(${i})" style="background:none;border:none;cursor:pointer;color:#dc2626;font-size:12px">✕</button>
     </div>`).join('');
@@ -483,8 +514,7 @@ function uploadWithProgress(fd) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `${API}/files`);
-    const token = localStorage.getItem('dms_token');
-    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.withCredentials = true;
     xhr.setRequestHeader('Accept', 'application/json');
     const csrf = document.querySelector('meta[name=csrf-token]')?.content;
     if (csrf) xhr.setRequestHeader('X-CSRF-TOKEN', csrf);
@@ -573,19 +603,24 @@ function wireNewFolderModal() {
   document.querySelectorAll('a[href*="/folders/create"]').forEach(link => {
     link.addEventListener('click', e => {
       e.preventDefault();
-      openNewFolderModal();
+      let parentId = null;
+      try {
+        const url = new URL(link.href, window.location.origin);
+        parentId = url.searchParams.get('parent_id');
+      } catch (_) {}
+      openNewFolderModal(parentId);
     });
   });
 }
 
-function openNewFolderModal() {
+function openNewFolderModal(prefillParentId = null) {
   document.getElementById('new-folder-modal')?.remove();
   if (!document.getElementById('new-folder-modal')) {
     const html = `
     <div class="modal-overlay" id="new-folder-modal" onclick="closeOnOverlay(event,'new-folder-modal')" style="display:none">
       <div class="dms-modal" style="max-width:420px">
         <div class="dms-modal-header">
-          <div class="dms-modal-title">📁 New Folder</div>
+          <div class="dms-modal-title"><i class="bi bi-folder-plus me-1"></i> New Folder</div>
           <button class="dms-modal-close" onclick="closeModal('new-folder-modal')">✕</button>
         </div>
         <div class="dms-modal-body" style="padding:20px">
@@ -609,19 +644,24 @@ function openNewFolderModal() {
           </div>
           <div style="display:flex;gap:10px">
             <button class="btn btn-outline" onclick="closeModal('new-folder-modal')">Cancel</button>
-            <button class="btn btn-primary" id="nf-submit" onclick="submitNewFolder()">📁 Create Folder</button>
+            <button class="btn btn-primary" id="nf-submit" onclick="submitNewFolder()">
+              <i class="bi bi-folder-plus me-1"></i>Create Folder
+            </button>
           </div>
         </div>
       </div>
     </div>`;
     document.body.insertAdjacentHTML('beforeend', html);
   }
-  // Populate parent dropdown
+  // Populate parent dropdown (preselect when creating a sub-folder)
   api('GET', '/dropdowns/folders').then(data => {
     const sel = document.getElementById('nf-parent');
     if (!sel) return;
     sel.innerHTML = '<option value="">— Root (top level) —</option>';
     (data ?? []).forEach(f => sel.appendChild(new Option(f.name, f.id)));
+    if (prefillParentId) {
+      sel.value = String(prefillParentId);
+    }
   }).catch(() => {});
   setupNewFolderVisibilityField();
   openModal('new-folder-modal');
@@ -637,13 +677,20 @@ async function submitNewFolder() {
   btn.disabled = true; btn.innerHTML = '<span class="dms-spinner"></span> Creating…';
   try {
     const res = await api('POST', '/folders', { name, parent_id, visibility_scope });
-    toast(`✓ Folder "${res.data?.name}" created`);
+    const folder = res.data ?? res;
+    toast(`✓ Folder "${folder?.name ?? name}" created`);
     closeModal('new-folder-modal');
-    setTimeout(() => window.location.reload(), 600);
+    const id = folder?.id;
+    if (id) {
+      window.location.href = `/folders/${id}?upload=1`;
+    } else {
+      setTimeout(() => window.location.reload(), 600);
+    }
   } catch (err) {
     toast('Failed: ' + (err.message ?? 'Unknown error'), 'error');
   } finally {
-    btn.disabled = false; btn.innerHTML = '📁 Create Folder';
+    btn.disabled = false;
+    btn.innerHTML = '<i class="bi bi-folder-plus me-1"></i>Create Folder';
   }
 }
 
@@ -730,21 +777,13 @@ function wireEditForm() {
   const methodInput = form.querySelector('input[name="_method"]');
   if (!methodInput || methodInput.value.toUpperCase() !== 'PUT') return;
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const url = form.action;
-    const id = url.split('/files/')[1]?.split('/')[0];
-    const data = Object.fromEntries(new FormData(form));
-    delete data._token; delete data._method;
+  // Native POST → Laravel redirect to preview. Do not AJAX:
+  // history.back() skipped reload, and FormData→object broke custom_fields[].
+  form.addEventListener('submit', () => {
     const btn = form.querySelector('[type="submit"]');
-    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="dms-spinner"></span> Saving…'; }
-    try {
-      await api('PATCH', `/files/${id}/metadata`, data);
-      toast('✓ Document updated');
-      setTimeout(() => window.history.back(), 600);
-    } catch (err) {
-      toast('Update failed: ' + (err.message ?? 'Error'), 'error');
-      if (btn) { btn.disabled = false; btn.innerHTML = '💾 Save Changes'; }
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="dms-spinner"></span> Saving…';
     }
   });
 }
@@ -816,29 +855,140 @@ function updateCheckoutUI(fileId, state) {
 async function loadVersionHistory(fileId) {
   const container = document.getElementById('version-history-container');
   if (!container) return;
+  const canEdit = container.dataset.canEdit === '1';
+  window._versionFileId = fileId;
   container.innerHTML = '<em style="font-size:13px;color:#9ca3af">Loading versions…</em>';
   try {
     const res = await api('GET', `/files/${fileId}/versions`);
     const versions = res.data ?? [];
+    window._versionList = versions;
+    const latestVersion = Math.max(...versions.map(v => v.version), 0);
     if (!versions.length) { container.innerHTML = '<em style="font-size:13px;color:#9ca3af">No version history.</em>'; return; }
+
+    const options = versions.map(v =>
+      `<option value="${v.id}">v${v.version}${v.version === latestVersion ? ' (current)' : ''}</option>`
+    ).join('');
+
     container.innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px;padding:10px;background:#f8fafc;border-radius:8px;border:1px solid #e5e7eb">
+        <span style="font-size:12px;font-weight:600;color:#374151">Compare:</span>
+        <select id="cmp-a" class="form-select form-select-sm" style="width:auto">${options}</select>
+        <span style="font-size:12px;color:#9ca3af">vs</span>
+        <select id="cmp-b" class="form-select form-select-sm" style="width:auto">${options}</select>
+        <button type="button" class="btn btn-sm btn-outline-primary" onclick="compareSelectedVersions()">
+          <i class="bi bi-columns-gap"></i> Compare
+        </button>
+      </div>
+      <div id="version-compare-result" style="display:none;margin-bottom:14px"></div>
       <table style="width:100%;font-size:13px;border-collapse:collapse">
         <thead><tr style="border-bottom:2px solid #f0f0f0;color:#6b7280">
           <th style="padding:6px 0;text-align:left">Version</th>
           <th style="padding:6px 0;text-align:left">Date</th>
           <th style="padding:6px 0;text-align:left">Size</th>
-          <th style="padding:6px 0;text-align:left">Action</th>
+          <th style="padding:6px 0;text-align:left">Uploaded By</th>
+          <th style="padding:6px 0;text-align:left">Actions</th>
         </tr></thead>
         <tbody>${versions.map(v => `
           <tr style="border-bottom:1px solid #f9fafb">
-            <td style="padding:8px 0;font-weight:600">v${v.version}</td>
+            <td style="padding:8px 0;font-weight:600">v${v.version}${v.version === latestVersion ? ' <span style="color:#16a34a;font-size:11px">(current)</span>' : ''}</td>
             <td style="padding:8px 0;color:#374151">${new Date(v.created_at).toLocaleDateString()}</td>
             <td style="padding:8px 0;color:#6b7280">${fmtSize(v.file_size ?? 0)}</td>
-            <td style="padding:8px 0"><button onclick="downloadVersion(${v.id})" class="btn btn-outline btn-sm">⬇</button></td>
+            <td style="padding:8px 0;color:#6b7280">${escapeHtml(v.uploaded_by?.name ?? '—')}</td>
+            <td style="padding:8px 0">
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button onclick="downloadVersion(${v.id})" class="btn btn-outline btn-sm" title="Download">⬇</button>
+                ${canEdit && v.version !== latestVersion ? `<button onclick="rollbackVersion(${v.id}, ${v.version})" class="btn btn-outline btn-sm" title="Restore this version as latest">↩ Restore</button>` : ''}
+              </div>
+            </td>
           </tr>`).join('')}
         </tbody>
       </table>`;
+
+    const selA = document.getElementById('cmp-a');
+    const selB = document.getElementById('cmp-b');
+    if (selA && selB && versions.length >= 2) {
+      const sorted = [...versions].sort((a, b) => b.version - a.version);
+      selA.value = String(sorted[1].id);
+      selB.value = String(sorted[0].id);
+    }
   } catch { container.innerHTML = '<em style="color:#dc2626;font-size:13px">Could not load versions.</em>'; }
+}
+
+async function compareSelectedVersions() {
+  const fileId = window._versionFileId;
+  const a = document.getElementById('cmp-a')?.value;
+  const b = document.getElementById('cmp-b')?.value;
+  const out = document.getElementById('version-compare-result');
+  if (!fileId || !a || !b || !out) return;
+  if (a === b) { toast('Select two different versions', 'error'); return; }
+  out.style.display = 'block';
+  out.innerHTML = '<em style="font-size:13px;color:#9ca3af">Comparing…</em>';
+  try {
+    const res = await api('GET', `/files/${fileId}/compare?version_a=${a}&version_b=${b}`);
+    const d = res.data ?? res;
+    const fields = Object.entries(d.fields || {}).map(([k, [va, vb]]) => {
+      const changed = String(va) !== String(vb);
+      return `<tr style="${changed ? 'background:#fffbeb' : ''}">
+        <td style="padding:6px 8px;font-weight:600;color:#6b7280;text-transform:capitalize">${escapeHtml(k.replace(/_/g,' '))}</td>
+        <td style="padding:6px 8px">${escapeHtml(va ?? '—')}</td>
+        <td style="padding:6px 8px">${escapeHtml(vb ?? '—')}</td>
+      </tr>`;
+    }).join('');
+    const meta = Object.entries(d.metadata_diff || {}).map(([k, [va, vb]]) =>
+      `<tr style="background:#fffbeb">
+        <td style="padding:6px 8px;font-weight:600;color:#6b7280">${escapeHtml(k)}</td>
+        <td style="padding:6px 8px">${escapeHtml(va ?? '—')}</td>
+        <td style="padding:6px 8px">${escapeHtml(vb ?? '—')}</td>
+      </tr>`
+    ).join('');
+    out.innerHTML = `
+      <div style="border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;background:#fff">
+        <div style="padding:10px 12px;background:#f8fafc;border-bottom:1px solid #e5e7eb;font-size:13px;font-weight:600">
+          Comparing v${d.version_a?.version} vs v${d.version_b?.version}
+          ${d.identical ? ' <span style="color:#16a34a;font-weight:500">(identical content)</span>' : ''}
+        </div>
+        <table style="width:100%;font-size:12px;border-collapse:collapse">
+          <thead><tr style="border-bottom:1px solid #f0f0f0;color:#6b7280">
+            <th style="padding:6px 8px;text-align:left">Field</th>
+            <th style="padding:6px 8px;text-align:left">v${d.version_a?.version}</th>
+            <th style="padding:6px 8px;text-align:left">v${d.version_b?.version}</th>
+          </tr></thead>
+          <tbody>${fields}${meta}</tbody>
+        </table>
+        ${d.text?.changed ? `
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:0;border-top:1px solid #e5e7eb">
+            <div style="padding:10px;border-right:1px solid #e5e7eb">
+              <div style="font-size:11px;font-weight:600;color:#6b7280;margin-bottom:6px">Text preview (v${d.version_a?.version}) — ${d.text.a_length} chars</div>
+              <pre style="white-space:pre-wrap;font-size:11px;max-height:180px;overflow:auto;margin:0;background:#f9fafb;padding:8px;border-radius:6px">${escapeHtml(d.text.a_preview || '(empty)')}</pre>
+            </div>
+            <div style="padding:10px">
+              <div style="font-size:11px;font-weight:600;color:#6b7280;margin-bottom:6px">Text preview (v${d.version_b?.version}) — ${d.text.b_length} chars</div>
+              <pre style="white-space:pre-wrap;font-size:11px;max-height:180px;overflow:auto;margin:0;background:#f9fafb;padding:8px;border-radius:6px">${escapeHtml(d.text.b_preview || '(empty)')}</pre>
+            </div>
+          </div>` : `<div style="padding:10px 12px;font-size:12px;color:#6b7280;border-top:1px solid #e5e7eb">Extracted text unchanged between these versions.</div>`}
+      </div>`;
+  } catch (err) {
+    out.innerHTML = `<em style="color:#dc2626;font-size:13px">Compare failed: ${err.message || 'error'}</em>`;
+  }
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+async function rollbackVersion(versionFileId, versionNum) {
+  if (!confirm(`Restore version v${versionNum} as a new latest version?`)) return;
+  try {
+    const res = await api('POST', `/files/${versionFileId}/rollback`);
+    toast(res.message || '✓ Version restored.');
+    const newId = res.data?.id;
+    setTimeout(() => {
+      window.location.href = newId ? `/files/${newId}` : window.location.href;
+      if (!newId) window.location.reload();
+    }, 600);
+  } catch (err) { toast('Rollback failed: ' + err.message, 'error'); }
 }
 
 
@@ -883,24 +1033,23 @@ function wireSearchAutocomplete() {
   const topbarInput = document.querySelector('.topbar-search input[name="q"]');
   if (topbarInput) attachAutocomplete(topbarInput, 'topbar-autocomplete-list');
 
-  // Basic search page input
-  const basicInput = document.querySelector('input[name="q"]:not(.topbar-search *)');
+  // Basic search page only (explicit id — not OCR / advanced)
+  const basicInput = document.getElementById('search-q-input');
   if (basicInput) attachAutocomplete(basicInput, 'search-autocomplete-list');
 }
 
 function attachAutocomplete(input, listId) {
-  // Create list container
   let list = document.getElementById(listId);
   if (!list) {
     list = document.createElement('div');
     list.id = listId;
-    list.style.cssText = `
-      position:absolute;z-index:9999;background:#fff;border:1px solid #e5e7eb;
-      border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);max-width:400px;
-      font-size:13px;display:none;`;
-    input.parentElement.style.position = 'relative';
-    input.parentElement.appendChild(list);
+    list.className = 'dms-autocomplete-list';
+    const wrap = input.closest('.topbar-search') || input.parentElement;
+    wrap.style.position = 'relative';
+    wrap.appendChild(list);
   }
+
+  input.setAttribute('autocomplete', 'off');
 
   input.addEventListener('input', () => {
     clearTimeout(_autocompleteTimeout);
@@ -910,26 +1059,54 @@ function attachAutocomplete(input, listId) {
   });
 
   input.addEventListener('blur', () => setTimeout(() => { list.style.display = 'none'; }, 200));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') list.style.display = 'none';
+  });
 }
 
 async function fetchSuggestions(q, list, input) {
   try {
-    const res = await api('GET', `/search?q=${encodeURIComponent(q)}&per_page=5`);
-    const items = res.data ?? [];
+    const res = await fetch(`/search/suggest?q=${encodeURIComponent(q)}`, {
+      headers: {
+        'Accept': 'application/json',
+        'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content ?? '',
+      },
+      credentials: 'same-origin',
+    });
+    const json = await res.json().catch(() => ({}));
+    const items = json.suggestions ?? [];
     if (!items.length) { list.style.display = 'none'; return; }
-    list.innerHTML = items.map(f => `
-      <div onclick="window.location='/files/${f.id}'"
-           style="padding:10px 14px;cursor:pointer;border-bottom:1px solid #f3f4f6"
-           onmouseenter="this.style.background='#f9fafb'" onmouseleave="this.style.background='#fff'">
-        <div style="font-weight:500;color:#1e1b4b">${highlight(f.name, q)}</div>
-        <div style="font-size:11px;color:#9ca3af">${f.document_type ?? ''} · ${f.folder?.name ?? ''}</div>
-      </div>`).join('');
+
+    const isRecent = json.type === 'recent';
+    list.innerHTML = `
+      <div class="dms-autocomplete-header">${isRecent ? 'Recent searches' : 'Suggestions'}</div>
+      ${items.map(s => {
+        const text = typeof s === 'string' ? s : (s.name || String(s));
+        return `<button type="button" class="dms-autocomplete-item" data-value="${escapeHtml(text)}">
+          <span class="dms-autocomplete-text">${highlight(text, q)}</span>
+        </button>`;
+      }).join('')}`;
+
+    list.querySelectorAll('.dms-autocomplete-item').forEach(btn => {
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        input.value = btn.dataset.value || '';
+        list.style.display = 'none';
+        const form = input.closest('form');
+        if (form) form.submit();
+      });
+    });
+
     list.style.display = 'block';
-  } catch { list.style.display = 'none'; }
+  } catch {
+    list.style.display = 'none';
+  }
 }
 
 function highlight(text, q) {
-  return text.replace(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')})`, 'gi'), '<mark style="background:#fef9c3;border-radius:2px">$1</mark>');
+  const safe = escapeHtml(String(text));
+  const safeQ = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return safe.replace(new RegExp(`(${safeQ})`, 'gi'), '<mark style="background:#fef9c3;border-radius:2px">$1</mark>');
 }
 
 /** Save search (on search result pages) */
@@ -1034,7 +1211,7 @@ function openShareModal(fileId) {
     const perms = res.data?.permissions ?? [];
     const div = document.getElementById('share-current');
     div.innerHTML = perms.length
-      ? perms.map(p => `<span style="display:inline-block;background:#f0f4f8;border-radius:4px;padding:2px 8px;margin:2px;font-size:12px">${p.employee?.name ?? '?'}: <strong>${p.permission}</strong></span>`).join('')
+      ? perms.map(p => `<span style="display:inline-block;background:#f0f4f8;border-radius:4px;padding:2px 8px;margin:2px;font-size:12px">${escapeHtml(p.name ?? '?')}: <strong>${escapeHtml(p.permission)}</strong></span>`).join('')
       : '<em>No custom permissions — inherits folder visibility.</em>';
   }).catch(() => {});
   openModal('share-modal');
@@ -1145,18 +1322,16 @@ function escapeHtml(text) {
 }
 
 /* ─────────────────────────────────────────────────────────────
-   12.  BARCODE/QR SCANNER (camera-based, client-side)
+   12.  BARCODE/QR SCANNER (camera + ZXing fallback for desktop)
 ───────────────────────────────────────────────────────────── */
 let _barcodeStream = null;
+let _barcodeLooping = false;
+let _zxingControls = null;
+let _zxingReader = null;
 
-async function openBarcodeScanner() {
-  if (!('BarcodeDetector' in window)) {
-    toast('Barcode scanner not supported in this browser. Use Chrome 83+ or Edge.', 'warning', 5000);
-    return;
-  }
-  // Build scanner modal
-  if (!document.getElementById('barcode-modal')) {
-    const html = `
+function ensureBarcodeModal() {
+  if (document.getElementById('barcode-modal')) return;
+  const html = `
     <div class="modal-overlay" id="barcode-modal" style="display:none" onclick="closeOnOverlay(event,'barcode-modal')">
       <div class="dms-modal" style="max-width:480px">
         <div class="dms-modal-header">
@@ -1165,30 +1340,125 @@ async function openBarcodeScanner() {
         </div>
         <div class="dms-modal-body" style="padding:20px;text-align:center">
           <video id="barcode-video" autoplay playsinline muted style="width:100%;border-radius:8px;background:#000;max-height:280px"></video>
-          <div id="barcode-result" style="margin-top:14px;font-size:14px;color:#374151;min-height:24px"></div>
+          <div id="barcode-result" style="margin-top:14px;font-size:13px;color:#6b7280;min-height:24px">Point camera at a barcode or QR code…</div>
           <div style="margin-top:16px;display:flex;gap:10px;justify-content:center">
             <button class="btn btn-outline" onclick="closeBarcodeScanner()">Close</button>
-            <button class="btn btn-primary" onclick="scanBarcode()">📷 Scan</button>
           </div>
         </div>
       </div>
     </div>`;
-    document.body.insertAdjacentHTML('beforeend', html);
-  }
-  try {
-    _barcodeStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-    document.getElementById('barcode-video').srcObject = _barcodeStream;
-    openModal('barcode-modal');
-    startBarcodeLoop();
-  } catch { toast('Camera access denied.', 'error'); }
+  document.body.insertAdjacentHTML('beforeend', html);
 }
 
-let _barcodeLooping = false;
-async function startBarcodeLoop() {
+function applyBarcodeValue(val) {
+  const targetId = window._barcodeTargetInputId;
+  const input = targetId ? document.getElementById(targetId) : null;
+  if (input) {
+    input.value = val;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    toast('Barcode filled into form.', 'success');
+  } else {
+    window.location.href = `/search?q=${encodeURIComponent(val)}`;
+  }
+}
+
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector(`script[src="${src}"]`);
+    if (existing) {
+      if (existing.dataset.loaded === '1') return resolve();
+      existing.addEventListener('load', () => resolve());
+      existing.addEventListener('error', () => reject(new Error('Script failed')));
+      return;
+    }
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.onload = () => { s.dataset.loaded = '1'; resolve(); };
+    s.onerror = () => reject(new Error('Failed to load scanner library'));
+    document.head.appendChild(s);
+  });
+}
+
+async function loadZXing() {
+  if (window.ZXingBrowser) return window.ZXingBrowser;
+  await loadScriptOnce('https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/zxing-browser.min.js');
+  if (!window.ZXingBrowser) throw new Error('ZXing not available');
+  return window.ZXingBrowser;
+}
+
+async function openBarcodeScanner(opts = {}) {
+  const targetInputId = opts.targetInputId || null;
+  window._barcodeTargetInputId = targetInputId;
+  ensureBarcodeModal();
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    toast('Camera not available. Type the barcode into the field manually.', 'warning', 6000);
+    document.getElementById(targetInputId)?.focus();
+    return;
+  }
+
+  const resultEl = document.getElementById('barcode-result');
+  if (resultEl) {
+    resultEl.textContent = 'Starting camera…';
+    resultEl.style.color = '#6b7280';
+  }
+
+  // Prefer ZXing on desktop — BarcodeDetector is often missing/partial on Windows Chrome/Edge
+  try {
+    await startZXingScanner();
+    return;
+  } catch (err) {
+    console.warn('ZXing scanner failed, trying BarcodeDetector', err);
+  }
+
+  if ('BarcodeDetector' in window) {
+    try {
+      _barcodeStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+      });
+      document.getElementById('barcode-video').srcObject = _barcodeStream;
+      openModal('barcode-modal');
+      startNativeBarcodeLoop();
+      return;
+    } catch (err) {
+      console.warn('Native barcode camera failed', err);
+    }
+  }
+
+  toast('Could not start camera scanner. Allow camera permission, or type the barcode manually.', 'warning', 7000);
+  document.getElementById(targetInputId)?.focus();
+}
+
+async function startZXingScanner() {
+  const ZXingBrowser = await loadZXing();
+  openModal('barcode-modal');
+  const video = document.getElementById('barcode-video');
+  const resultEl = document.getElementById('barcode-result');
+  if (resultEl) resultEl.textContent = 'Point camera at a barcode or QR code…';
+
+  _zxingReader = new ZXingBrowser.BrowserMultiFormatReader();
+  _barcodeLooping = true;
+
+  _zxingControls = await _zxingReader.decodeFromVideoDevice(undefined, video, (result, err) => {
+    if (!_barcodeLooping) return;
+    if (result?.getText) {
+      const val = result.getText();
+      if (resultEl) {
+        resultEl.innerHTML = `✓ Detected: <strong>${escapeHtml(val)}</strong>`;
+        resultEl.style.color = '#16a34a';
+      }
+      closeBarcodeScanner();
+      applyBarcodeValue(val);
+    }
+  });
+}
+
+async function startNativeBarcodeLoop() {
   _barcodeLooping = true;
   const detector = new BarcodeDetector({ formats: ['qr_code','code_128','code_39','ean_13','pdf417','data_matrix'] });
   const video = document.getElementById('barcode-video');
-  const result = document.getElementById('barcode-result');
+  const resultEl = document.getElementById('barcode-result');
   while (_barcodeLooping) {
     await new Promise(r => setTimeout(r, 400));
     if (!video || video.readyState < 2) continue;
@@ -1196,11 +1466,12 @@ async function startBarcodeLoop() {
       const codes = await detector.detect(video);
       if (codes.length) {
         const val = codes[0].rawValue;
-        result.innerHTML = `✓ Detected: <strong>${val}</strong>`;
-        result.style.color = '#16a34a';
+        if (resultEl) {
+          resultEl.innerHTML = `✓ Detected: <strong>${escapeHtml(val)}</strong>`;
+          resultEl.style.color = '#16a34a';
+        }
         closeBarcodeScanner();
-        // Send to search
-        window.location.href = `/search?q=${encodeURIComponent(val)}`;
+        applyBarcodeValue(val);
         break;
       }
     } catch {}
@@ -1209,7 +1480,19 @@ async function startBarcodeLoop() {
 
 function closeBarcodeScanner() {
   _barcodeLooping = false;
-  if (_barcodeStream) { _barcodeStream.getTracks().forEach(t => t.stop()); _barcodeStream = null; }
+  try { _zxingControls?.stop(); } catch {}
+  _zxingControls = null;
+  try { _zxingReader?.reset(); } catch {}
+  _zxingReader = null;
+  if (_barcodeStream) {
+    _barcodeStream.getTracks().forEach(t => t.stop());
+    _barcodeStream = null;
+  }
+  const video = document.getElementById('barcode-video');
+  if (video?.srcObject) {
+    try { video.srcObject.getTracks().forEach(t => t.stop()); } catch {}
+    video.srcObject = null;
+  }
   closeModal('barcode-modal');
 }
 
@@ -1252,8 +1535,8 @@ async function loadFilePreview(fileId) {
 /* ─────────────────────────────────────────────────────────────
    15.  LOGOUT
 ───────────────────────────────────────────────────────────── */
-document.getElementById('logout-form')?.addEventListener('submit', async (e) => {
-  // Clear token before the form submits
+document.getElementById('logout-form')?.addEventListener('submit', () => {
+  // Remove legacy bearer token if present from older builds
   localStorage.removeItem('dms_token');
 });
 
@@ -1261,6 +1544,8 @@ document.getElementById('logout-form')?.addEventListener('submit', async (e) => 
    16.  AUTO-INIT — detect current page and bootstrap
 ───────────────────────────────────────────────────────────── */
 (function autoInit() {
+  localStorage.removeItem('dms_token');
+
   const path = window.location.pathname;
 
   // Dashboard
@@ -1489,9 +1774,12 @@ window.submitNewFolder      = submitNewFolder;
 window.openShareModal       = openShareModal;
 window.submitShare          = submitShare;
 window.openBarcodeScanner   = openBarcodeScanner;
+window.generateBarcodeValue = generateBarcodeValue;
 window.closeBarcodeScanner  = closeBarcodeScanner;
 window.downloadVersion      = downloadVersion;
 window.loadVersionHistory   = loadVersionHistory;
+window.rollbackVersion      = rollbackVersion;
+window.compareSelectedVersions = compareSelectedVersions;
 window.loadOcrResult        = loadOcrResult;
 window.loadAiSummary        = loadAiSummary;
 window.applyAiTags          = applyAiTags;

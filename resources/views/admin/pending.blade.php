@@ -118,9 +118,9 @@
                         <i class="bi bi-check2-circle me-1"></i>Approve
                     </button>
                 </form>
-                <form action="{{ route('admin.employees.deactivate', $emp->id) }}" method="POST"
+                <form action="{{ route('admin.employees.reject', $emp->id) }}" method="POST"
                       style="display:inline"
-                      onsubmit="return confirm('Reject {{ addslashes($emp->name) }} and keep inactive?')">
+                      onsubmit="return confirm('Reject {{ addslashes($emp->name) }}? Their registration will be removed.')">
                     @csrf @method('PATCH')
                     <button type="submit" class="btn btn-outline btn-sm" style="color:#dc2626;border-color:#fca5a5">
                         <i class="bi bi-x-circle me-1"></i>Reject

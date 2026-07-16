@@ -1,21 +1,29 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\Models\Department;
 use App\Models\File;
 use App\Models\SavedSearch;
 use App\Models\SearchHistory;
+use App\Models\SearchIndex;
+use App\Services\Search\DocumentSearchService;
 use App\Support\UserDataScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class SearchController extends Controller
 {
+    public function __construct(
+        private DocumentSearchService $searchService
+    ) {}
+
     public function basic(Request $request)
     {
         $results = null;
 
-        if ($request->hasAny(['q', 'file_name', 'file_id', 'owner', 'file_type', 'date_from', 'date_to'])) {
+        if (DocumentSearchService::requestHasFilters($request)) {
             $results = $this->runSearch($request);
 
             if ($request->filled('q') || $request->filled('file_name')) {
@@ -27,7 +35,6 @@ class SearchController extends Controller
                 ]);
 
                 \App\Models\ActivityLog::record('search', null, [
-                    'query'  => $request->get('q') ?? $request->get('file_name'),
                     'count'  => $results->total(),
                     'type'   => 'basic',
                 ]);
@@ -46,20 +53,17 @@ class SearchController extends Controller
     {
         $results = null;
 
-        if ($request->hasAny(['file_name', 'file_id', 'owner', 'file_type', 'folder_id',
-            'date_from', 'date_to', 'min_size', 'max_size', 'keywords',
-            'include_ocr', 'confidentiality'])) {
+        if (DocumentSearchService::requestHasFilters($request)) {
             $results = $this->runSearch($request, advanced: true);
 
             SearchHistory::create([
                 'employee_id'  => Auth::id(),
-                'query_term'   => $request->get('file_name') ?? $request->get('keywords') ?? 'advanced search',
+                'query_term'   => $request->get('file_name') ?? $request->get('q') ?? $request->get('keywords') ?? 'advanced search',
                 'filters'      => $request->except(['_token', 'page']),
                 'result_count' => $results->total(),
             ]);
 
             \App\Models\ActivityLog::record('search', null, [
-                'query' => $request->get('file_name') ?? $request->get('keywords') ?? 'advanced',
                 'count' => $results->total(),
                 'type'  => 'advanced',
             ]);
@@ -75,7 +79,41 @@ class SearchController extends Controller
             ->limit(10)
             ->get();
 
-        return view('search.advanced', compact('results', 'folders', 'sidebarFolders'));
+        $employee    = Auth::user();
+        $departments = $this->departmentsForSearch($employee);
+
+        return view('search.advanced', compact('results', 'folders', 'sidebarFolders', 'departments'));
+    }
+
+    /**
+     * Dedicated OCR full-text search — searches searchable_text index + ocr_text metadata.
+     */
+    public function ocr(Request $request)
+    {
+        $results = null;
+
+        if ($request->filled('q')) {
+            $results = $this->runOcrSearch($request);
+
+            SearchHistory::create([
+                'employee_id'  => Auth::id(),
+                'query_term'   => $request->get('q'),
+                'filters'      => array_merge($request->except(['_token', 'page']), ['type' => 'ocr']),
+                'result_count' => $results->total(),
+            ]);
+
+            \App\Models\ActivityLog::record('search', null, [
+                'count' => $results->total(),
+                'type'  => 'ocr',
+            ]);
+        }
+
+        $sidebarFolders = UserDataScope::rootFolders()
+            ->select('id', 'name', 'color')
+            ->limit(10)
+            ->get();
+
+        return view('search.ocr', compact('results', 'sidebarFolders'));
     }
 
     public function saved(Request $request)
@@ -169,94 +207,95 @@ class SearchController extends Controller
         ]);
     }
 
-    private function runSearch(Request $request, bool $advanced = false)
+    private function runOcrSearch(Request $request)
     {
         $employee = Auth::user();
-        $isAdmin  = UserDataScope::isAdmin($employee);
+        $term     = $request->get('q');
 
-        $query = UserDataScope::files($employee)
-            ->with(['uploadedBy', 'folder'])
-            ->latestVersions();
+        $scopedIds = UserDataScope::files($employee)->latestVersions()->pluck('id');
 
-        if ($request->filled('file_name') || $request->filled('q')) {
-            $term = $request->get('file_name') ?? $request->get('q');
-            $query->where(function ($q) use ($term) {
-                $q->where('name', 'LIKE', "%{$term}%")
-                  ->orWhereHas('metadata', fn ($m) =>
-                      $m->whereIn('meta_key', ['description', 'tags', 'ocr_text', 'file_id'])
-                        ->where('meta_value', 'LIKE', "%{$term}%")
-                  );
-            });
-        }
+        $matchedIds = collect();
 
-        if ($request->filled('file_id')) {
-            $query->whereHas('metadata', fn ($m) =>
-                $m->where('meta_key', 'file_id')
-                  ->where('meta_value', 'LIKE', "%{$request->file_id}%")
-            );
-        }
+        // Prefer FULLTEXT search_index when available
+        if (Schema::hasTable('search_index') && $scopedIds->isNotEmpty()) {
+            $driver = Schema::getConnection()->getDriverName();
+            $indexQuery = SearchIndex::query()->whereIn('file_id', $scopedIds);
 
-        if ($request->filled('owner')) {
-            if ($isAdmin) {
-                $query->whereHas('uploadedBy', fn ($e) =>
-                    $e->where('name', 'LIKE', "%{$request->owner}%")
-                );
-            } else {
-                $query->where('uploaded_by', $employee->id);
-            }
-        }
-
-        if ($request->filled('file_type') && $request->file_type !== 'all') {
-            $query->where('document_type', $request->file_type);
-        }
-
-        if ($request->filled('date_from')) {
-            $query->whereDate('created_at', '>=', $request->date_from);
-        }
-        if ($request->filled('date_to')) {
-            $query->whereDate('created_at', '<=', $request->date_to);
-        }
-
-        if ($advanced) {
-            if ($request->filled('folder_id')) {
-                $folder = UserDataScope::folders($employee)->find($request->folder_id);
-                if ($folder) {
-                    $allIds = array_merge([$folder->id], $folder->getAllDescendantIds());
-                    $query->whereIn('folder_id', $allIds);
-                } else {
-                    $query->whereRaw('1 = 0');
+            if ($driver === 'mysql') {
+                try {
+                    $matchedIds = (clone $indexQuery)
+                        ->whereRaw('MATCH(searchable_text) AGAINST(? IN BOOLEAN MODE)', [$this->toBooleanQuery($term)])
+                        ->pluck('file_id');
+                } catch (\Throwable) {
+                    $matchedIds = collect();
                 }
             }
 
-            if ($request->filled('keywords')) {
-                $kw = $request->keywords;
-                $query->where(function ($q) use ($kw, $request) {
-                    $q->whereHas('metadata', fn ($m) =>
-                        $m->whereIn('meta_key', ['description', 'tags'])
-                          ->where('meta_value', 'LIKE', "%{$kw}%")
-                    );
-                    if ($request->include_ocr) {
-                        $q->orWhereHas('metadata', fn ($m) =>
-                            $m->where('meta_key', 'ocr_text')->where('meta_value', 'LIKE', "%{$kw}%")
-                        );
-                    }
-                });
-            }
-
-            if ($request->filled('min_size')) {
-                $query->where('file_size', '>=', $request->min_size * 1048576);
-            }
-            if ($request->filled('max_size')) {
-                $query->where('file_size', '<=', $request->max_size * 1048576);
-            }
-
-            if ($request->filled('confidentiality')) {
-                $query->whereHas('metadata', fn ($m) =>
-                    $m->where('meta_key', 'confidentiality')->where('meta_value', $request->confidentiality)
-                );
+            if ($matchedIds->isEmpty()) {
+                $matchedIds = $indexQuery
+                    ->where('searchable_text', 'LIKE', "%{$term}%")
+                    ->pluck('file_id');
             }
         }
 
+        // Also match OCR metadata (non-confidential only)
+        $ocrIds = DB::table('files_metadata')
+            ->where('meta_key', 'ocr_text')
+            ->where('meta_value', 'LIKE', "%{$term}%")
+            ->when($scopedIds->isNotEmpty(), fn ($q) => $q->whereIn('file_id', $scopedIds))
+            ->pluck('file_id');
+
+        // Exclude confidential for OCR body hits
+        $confidentialIds = DB::table('files_metadata')
+            ->where('meta_key', 'confidentiality')
+            ->where('meta_value', 'confidential')
+            ->whereIn('file_id', $ocrIds)
+            ->pluck('file_id');
+
+        $ocrIds = $ocrIds->diff($confidentialIds);
+        $allIds = $matchedIds->merge($ocrIds)->unique()->values();
+
+        $query = UserDataScope::files($employee)
+            ->with(['uploadedBy', 'folder', 'metadata'])
+            ->latestVersions()
+            ->when($allIds->isNotEmpty(), fn ($q) => $q->whereIn('id', $allIds))
+            ->when($allIds->isEmpty(), fn ($q) => $q->whereRaw('1 = 0'));
+
+        if ($request->filled('file_type')) {
+            $query->where('document_type', $request->file_type);
+        }
+
         return $query->orderByDesc('created_at')->paginate(20)->withQueryString();
+    }
+
+    private function toBooleanQuery(string $term): string
+    {
+        $words = preg_split('/\s+/', trim($term), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        return collect($words)
+            ->map(fn ($w) => '+' . preg_replace('/[+\-><()~*\"@]+/', '', $w) . '*')
+            ->filter(fn ($w) => strlen($w) > 2)
+            ->implode(' ') ?: $term;
+    }
+
+    private function runSearch(Request $request, bool $advanced = false)
+    {
+        $query = $this->searchService->buildQuery(Auth::user(), $request, $advanced);
+
+        return $query->paginate(20)->withQueryString();
+    }
+
+    /** Departments the current user may filter by in advanced search. */
+    private function departmentsForSearch($employee)
+    {
+        if (UserDataScope::isAdmin($employee)) {
+            return Department::active()->orderBy('name')->get(['id', 'name']);
+        }
+
+        $dept = $employee->subDepartment?->department;
+        if ($dept && (UserDataScope::isDeptAdmin($employee) || $dept->is_active)) {
+            return collect([$dept]);
+        }
+
+        return collect();
     }
 }

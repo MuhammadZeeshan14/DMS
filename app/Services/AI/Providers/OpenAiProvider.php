@@ -4,6 +4,7 @@ namespace App\Services\AI\Providers;
 
 use App\Contracts\AI\AiProviderInterface;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 /**
@@ -45,7 +46,10 @@ class OpenAiProvider implements AiProviderInterface
             ]);
 
         if (!$response->successful()) {
-            throw new RuntimeException('OpenAI summarization failed: ' . $response->body());
+            Log::error('OpenAI summarization failed', [
+                'status' => $response->status(),
+            ]);
+            throw new RuntimeException('OpenAI summarization failed. Check server logs.');
         }
 
         return trim($response->json('choices.0.message.content') ?? '');
@@ -78,7 +82,10 @@ class OpenAiProvider implements AiProviderInterface
             ]);
 
         if (!$response->successful()) {
-            throw new RuntimeException('OpenAI tag suggestion failed: ' . $response->body());
+            Log::error('OpenAI tag suggestion failed', [
+                'status' => $response->status(),
+            ]);
+            throw new RuntimeException('OpenAI tag suggestion failed. Check server logs.');
         }
 
         $parsed = json_decode($response->json('choices.0.message.content') ?? '{}', true) ?: [];

@@ -43,7 +43,7 @@
                      ondrop="handleDrop(event)">
                     <div class="drop-zone-icon">⬆</div>
                     <div class="drop-zone-title">Drag & drop or click Browse</div>
-                    <div class="drop-zone-sub">PDF, DOCX, TXT, XLS, XLSX, PPT, Images — max 100MB</div>
+                    <div class="drop-zone-sub">PDF, DOCX, TXT, XLS, XLSX, PPT, Images — max 50MB</div>
                     <button type="button" class="btn btn-outline btn-sm"
                             onclick="event.stopPropagation(); document.getElementById('file-input').click()">
                         Browse
@@ -106,6 +106,7 @@
                                 <option value="Invoice">Invoice</option>
                                 <option value="Policy">Policy</option>
                                 <option value="Report">Report</option>
+                                <option value="ZIP Archive">ZIP Archive</option>
                             </select>
                         </div>
                         <div class="form-group">
@@ -140,6 +141,35 @@
                             <label class="form-label">Description</label>
                             <input class="form-control" type="text" name="description"
                                    placeholder="Brief description of this file">
+                        </div>
+                    </div>
+
+                    {{-- Barcode + Reference Number --}}
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label class="form-label">Barcode / QR</label>
+                            <div class="form-control-with-action">
+                                <input class="form-control" type="text" name="barcode_value"
+                                       id="barcode-value-input" placeholder="Scan, type, or generate">
+                                <button type="button" class="id-check-btn" title="Scan barcode"
+                                        onclick="openBarcodeScanner({ targetInputId: 'barcode-value-input' })">📷</button>
+                                <button type="button" class="id-check-btn" title="Generate barcode value"
+                                        onclick="generateBarcodeValue()">＋</button>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Reference Number</label>
+                            <input class="form-control" type="text" name="reference_number"
+                                   id="reference-number-input" placeholder="e.g. REF-2026-001">
+                        </div>
+                    </div>
+
+                    {{-- Remarks --}}
+                    <div class="form-row single">
+                        <div class="form-group">
+                            <label class="form-label">Remarks</label>
+                            <textarea class="form-control" name="remarks" rows="2"
+                                      placeholder="Internal remarks about this document"></textarea>
                         </div>
                     </div>
 

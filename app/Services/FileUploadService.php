@@ -3,7 +3,10 @@ namespace App\Services;
 
 use App\Jobs\{AutoIndexJob, MetadataExtractorJob, VirusScanJob};
 use App\Services\AI\AiEnrichmentDispatcher;
-use App\Models\{CustomFieldValue, DocumentPermission, File, Folder};
+use App\Services\Approval\DocumentApprovalService;
+use App\Services\OCR\OcrService;
+use App\Models\{CustomFieldValue, DocumentPermission, Employee, File, Folder};
+use App\Support\UploadedDocumentRules;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\{DB, Storage};
 use Illuminate\Support\Str;
@@ -12,7 +15,8 @@ use ZipArchive;
 class FileUploadService
 {
     public function __construct(
-        private DocumentTextExtractor $textExtractor,
+        private DocumentApprovalService $approvalService,
+        private OcrService $ocrService,
     ) {}
 
     /**
@@ -28,22 +32,22 @@ class FileUploadService
         }
 
         $checksum  = hash('sha256', file_get_contents($uploadedFile->getRealPath()));
-        $duplicate = File::where('checksum', $checksum)
+        $duplicate = File::notDeleted()
+                         ->where('checksum', $checksum)
                          ->where('folder_id', $data['folder_id'])
-                         ->where('is_deleted', false)
                          ->first();
 
         if ($duplicate) return ['file' => $duplicate, 'is_duplicate' => true, 'is_new_version' => false];
 
-        $existing = File::where('folder_id', $data['folder_id'])
+        $existing = File::notDeleted()
+                        ->where('folder_id', $data['folder_id'])
                         ->where('name', $data['name'])
-                        ->where('is_deleted', false)
                         ->latest('version')
                         ->first();
 
         return DB::transaction(function () use ($uploadedFile, $data, $uploadedBy, $checksum, $existing) {
             $folder = Folder::findOrFail($data['folder_id']);
-            $ext    = $uploadedFile->getClientOriginalExtension();
+            [$ext, $mime] = UploadedDocumentRules::resolveStoredType($uploadedFile);
             $path   = sprintf('documents/%s/%s.%s', $folder->id, Str::uuid(), $ext);
             Storage::disk(config('filesystems.default'))->put($path, file_get_contents($uploadedFile->getRealPath()));
 
@@ -51,7 +55,7 @@ class FileUploadService
                 'folder_id'          => $data['folder_id'],
                 'name'               => $data['name'],
                 'file_path'          => $path,
-                'file_type'          => $uploadedFile->getMimeType(),
+                'file_type'          => $mime,
                 'document_type'      => $data['document_type'] ?? null,
                 'file_size'          => $uploadedFile->getSize(),
                 'checksum'           => $checksum,
@@ -71,19 +75,53 @@ class FileUploadService
                 'expiry_date'       => $data['expiry_date'] ?? null,
                 'confidentiality'   => $data['confidentiality'] ?? 'internal',
                 'download_count'    => '0',
+                'owner_name'        => $data['owner_name'] ?? null,
+                'file_id'           => $data['file_id'] ?? null,
+                'file_date'         => $data['file_date'] ?? null,
+                'barcode_value'     => $data['barcode_value'] ?? null,
+                'reference_number'  => $data['reference_number'] ?? null,
+                'remarks'           => $data['remarks'] ?? null,
             ]);
 
-            // FIXED: Persist custom_* fields from upload form
+            // Persist custom_* fields (link to definitions when present)
+            $docType = $data['document_type'] ?? null;
             foreach ($data as $key => $value) {
-                if (str_starts_with($key, 'custom_') && $value !== null && $value !== '') {
-                    CustomFieldValue::updateOrCreate(
-                        ['file_id' => $file->id, 'field_key' => substr($key, 7)],
-                        ['field_value' => $value]
-                    );
+                if (!str_starts_with((string) $key, 'custom_') || $value === null || $value === '') {
+                    continue;
                 }
+                $fieldKey = substr($key, 7);
+                $def = $docType
+                    ? \App\Models\CustomFieldDefinition::query()
+                        ->where('document_type', $docType)
+                        ->where('field_name', $fieldKey)
+                        ->where('is_active', true)
+                        ->first()
+                    : null;
+
+                CustomFieldValue::updateOrCreate(
+                    $def
+                        ? ['file_id' => $file->id, 'custom_field_definition_id' => $def->id]
+                        : ['file_id' => $file->id, 'field_key' => $fieldKey],
+                    [
+                        'field_key'                  => $fieldKey,
+                        'field_value'                => $value,
+                        'value'                      => $value,
+                        'custom_field_definition_id' => $def?->id,
+                    ]
+                );
             }
 
-            if (!empty($data['permissions'])) $this->assignPermissions($file, $data['permissions'], $uploadedBy);
+            if (!empty($data['permissions'])) {
+                $grantor = Employee::find($uploadedBy);
+                $this->assignPermissions($file, $data['permissions'], $uploadedBy, $grantor);
+            }
+
+            $uploader = Employee::find($uploadedBy);
+            $status   = $this->approvalService->initialStatus($uploader, $data);
+            $file->update(['approval_status' => $status]);
+            if ($uploader) {
+                $this->approvalService->recordSubmission($file->fresh(), $uploader);
+            }
 
             try {
                 $this->extractTextSync($file, $uploadedFile);
@@ -94,24 +132,25 @@ class FileUploadService
             if (config('queue.default') === 'sync') {
                 (new VirusScanJob($file))->handle();
             } else {
+                // Keep pending until the worker finishes — do not optimistically mark clean.
                 VirusScanJob::dispatch($file)->onQueue('virus-scan');
-                // XAMPP / dev: allow downloads without a queue worker until scan completes
-                $file->update(['virus_scan_status' => 'clean']);
             }
 
-            try {
-                (new AutoIndexJob($file->fresh(['metadata', 'customFieldValues'])))->handle();
-            } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning("Search index failed for file {$file->id}: " . $e->getMessage());
-            }
-
-            $fileId = $file->id;
-            DB::afterCommit(function () use ($fileId) {
-                $fresh = File::find($fileId);
-                if ($fresh) {
-                    AiEnrichmentDispatcher::dispatchSync($fresh);
+            if ($status === 'published') {
+                try {
+                    (new AutoIndexJob($file->fresh(['metadata', 'customFieldValues'])))->handle();
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning("Search index failed for file {$file->id}: " . $e->getMessage());
                 }
-            });
+
+                $fileId = $file->id;
+                DB::afterCommit(function () use ($fileId) {
+                    $fresh = File::find($fileId);
+                    if ($fresh) {
+                        AiEnrichmentDispatcher::dispatchSync($fresh);
+                    }
+                });
+            }
 
             return ['file' => $file->fresh(['metadata','permissions']), 'is_duplicate' => false, 'is_new_version' => $existing !== null];
         });
@@ -137,6 +176,7 @@ class FileUploadService
         mkdir($tmpDir, 0755, true);
 
         try {
+            $this->assertSafeZipEntries($zip, $tmpDir);
             $zip->extractTo($tmpDir);
             $zip->close();
 
@@ -189,8 +229,13 @@ class FileUploadService
         ];
     }
 
-    public function assignPermissions(File $file, array $permissions, int $grantedBy): void
+    public function assignPermissions(File $file, array $permissions, int $grantedBy, ?Employee $grantedByEmployee = null): void
     {
+        if ($grantedByEmployee) {
+            $ids = array_map(fn ($p) => (int) ($p['employee_id'] ?? 0), $permissions);
+            \App\Support\EmployeeScope::assertShareableEmployeeIds($grantedByEmployee, $ids);
+        }
+
         $now  = now();
         $rows = array_map(fn($p) => [
             'file_id'     => $file->id,
@@ -223,15 +268,36 @@ class FileUploadService
      */
     private function extractTextSync(File $file, UploadedFile $uploadedFile): void
     {
-        $ext  = strtolower($uploadedFile->getClientOriginalExtension());
-        $meta = $this->textExtractor->extract(
-            $uploadedFile->getRealPath(),
-            $ext,
-            $uploadedFile->getMimeType()
-        );
+        $this->ocrService->process($file, $uploadedFile->getRealPath());
+    }
 
-        if (!empty($meta)) {
-            $file->setMetaBatch($meta);
+    private function assertSafeZipEntries(ZipArchive $zip, string $tmpDir): void
+    {
+        $tmpReal = realpath($tmpDir);
+        if ($tmpReal === false) {
+            throw new \RuntimeException('Could not prepare ZIP extraction directory.');
+        }
+
+        $maxEntries = 500;
+        if ($zip->numFiles > $maxEntries) {
+            throw new \RuntimeException("ZIP contains too many files (max {$maxEntries}).");
+        }
+
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $entry = $zip->getNameIndex($i);
+            if ($entry === false) {
+                continue;
+            }
+
+            if (str_contains($entry, '..') || str_starts_with($entry, '/') || str_starts_with($entry, '\\')) {
+                throw new \RuntimeException('ZIP contains unsafe paths.');
+            }
+
+            $dest = $tmpReal . DIRECTORY_SEPARATOR . str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $entry);
+            $parent = realpath(dirname($dest));
+            if ($parent === false || ! str_starts_with($parent, $tmpReal)) {
+                throw new \RuntimeException('ZIP path traversal detected.');
+            }
         }
     }
 

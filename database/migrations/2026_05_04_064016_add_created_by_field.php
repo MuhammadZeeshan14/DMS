@@ -14,7 +14,7 @@ return new class extends Migration
         Schema::table('companies', function (Blueprint $table) {
             $table->foreignId('created_by')
                 ->nullable()
-                ->constrained('users')
+                ->constrained('employees')
                 ->nullOnDelete();
         });
     }

@@ -17,8 +17,11 @@ return new class extends Migration
             $table->longText('searchable_text');  // combined: name + tags + ocr + custom fields
             $table->timestamp('indexed_at')->nullable();
         });
-        // FULLTEXT index — must be raw SQL
-        DB::statement('ALTER TABLE search_index ADD FULLTEXT ft_searchable (searchable_text)');
+
+        // FULLTEXT is MySQL-only — skip for SQLite (used in PHPUnit)
+        if (Schema::getConnection()->getDriverName() === 'mysql') {
+            DB::statement('ALTER TABLE search_index ADD FULLTEXT ft_searchable (searchable_text)');
+        }
     }
 
     /**

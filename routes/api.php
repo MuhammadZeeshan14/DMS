@@ -1,14 +1,18 @@
 <?php
 
-use App\Http\Controllers\Api\{AiController, AuthController, FileController, FolderController, OrganizationController, EmployeeController, SearchController};
+use App\Http\Controllers\Api\{AiController, AuthController, FileController, FolderController, OrganizationController, EmployeeController, ProfileController, SearchController};
 use App\Support\UserDataScope;
 use Illuminate\Support\Facades\Route;
 
 // ── Public ────────────────────────────────────────────────────────────────────
 Route::prefix('v1')->group(function () {
-    Route::post('/auth/login',           [AuthController::class, 'login']);
-    Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->name('password.email');
-    Route::post('/auth/reset-password',  [AuthController::class, 'resetPassword'])->name('password.reset');
+    Route::post('/auth/login', [AuthController::class, 'login'])
+        ->middleware('throttle:auth-login');
+
+    Route::middleware('throttle:auth-password-reset')->group(function () {
+        Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->name('password.email');
+        Route::post('/auth/reset-password',  [AuthController::class, 'resetPassword'])->name('password.reset');
+    });
     // Note: files.stream signed URL is handled by web.php route
 
     // ── Public cascade dropdowns for registration page (no auth required) ──
@@ -18,7 +22,7 @@ Route::prefix('v1')->group(function () {
     //      /api/v1/public/offices?company_id=1
     //      /api/v1/public/departments?office_id=1
     //      /api/v1/public/sub-departments?department_id=1
-    Route::prefix('public')->group(function () {
+    Route::prefix('public')->middleware('throttle:public-api')->group(function () {
         Route::get('/organizations',    [OrganizationController::class, 'dropdownOrganizations']);
         Route::get('/companies',        [OrganizationController::class, 'dropdownCompanies']);
         Route::get('/offices',          [OrganizationController::class, 'dropdownOffices']);
@@ -28,7 +32,7 @@ Route::prefix('v1')->group(function () {
 });
 
 // ── Authenticated ─────────────────────────────────────────────────────────────
-Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(function () {
+Route::prefix('v1')->middleware(['auth:sanctum','employee.active','throttle:api'])->group(function () {
 
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::get('/auth/me',      [AuthController::class, 'me']);
@@ -51,9 +55,7 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
                 : $r->user()->permissions()->get(['permissions.id', 'permission_name', 'description'])
         ));
         Route::get('/employees', fn (\Illuminate\Http\Request $r) => response()->json(
-            $r->user()->isAdmin()
-                ? \App\Models\Employee::active()->select('id', 'name', 'employee_code', 'designation')->orderBy('name')->get()
-                : collect([$r->user()->only(['id', 'name', 'employee_code', 'designation'])])
+            \App\Support\EmployeeScope::dropdownEmployees($r->user())
         ));
         Route::get('/folders', fn (\Illuminate\Http\Request $r) => response()->json(
             UserDataScope::folders($r->user())
@@ -121,13 +123,14 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
     });
 
     // Form 3 — Document Upload
-    Route::middleware('permission:upload_files')->group(function () {
+    Route::middleware('permission:upload_files')->middleware('throttle:uploads')->group(function () {
         Route::post('/files', [FileController::class,'upload']);
     });
     Route::get('/files',                         [FileController::class,'index']);
     Route::get('/files/{file}',                  [FileController::class,'show']);
     Route::get('/files/{file}/download',         [FileController::class,'download']);
     Route::get('/files/{file}/versions',         [FileController::class,'versions']);
+    Route::get('/files/{file}/compare',          [FileController::class,'compare']);
     Route::middleware('permission:edit_files')->group(function () {
         Route::patch('/files/{file}/metadata',   [FileController::class,'updateMetadata']);
         Route::post('/files/{file}/ai/apply-tags', [AiController::class, 'applyTags']);
@@ -143,26 +146,17 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
     // Check-In / Check-Out (FIXED: these routes were missing from the API)
     Route::post('/files/{file}/checkout',        [FileController::class,'checkout']);
     Route::post('/files/{file}/checkin',         [FileController::class,'checkin']);
+    Route::post('/files/{file}/rollback',        [FileController::class,'rollback'])->middleware('permission:edit_files');
 
     // File ID helpers (used by upload modal)
     Route::get('/files/check-id',   [\App\Http\Controllers\FileController::class,'checkId']);
     Route::get('/files/generate-id',[\App\Http\Controllers\FileController::class,'generateId']);
 
-    // Profile (self-service API — used by registration dropdowns)
-    Route::get('/profile', fn(\Illuminate\Http\Request $r) => response()->json(['data' => $r->user()->load(['roles','permissions','subDepartment.department.office.company.organization'])]));
-    Route::put('/profile', function (\Illuminate\Http\Request $r) {
-        $d = $r->validate(['name'=>'required|string|max:255','email'=>'required|email|unique:employees,email,'.$r->user()->id,'phone'=>'nullable|string|max:20','designation'=>'nullable|string|max:255']);
-        $r->user()->update($d);
-        return response()->json(['message'=>'Profile updated.','data'=>$r->user()->fresh()]);
-    });
-    Route::put('/profile/password', function (\Illuminate\Http\Request $r) {
-        $r->validate(['current_password'=>'required','password'=>'required|string|min:8|confirmed']);
-        if (!\Illuminate\Support\Facades\Hash::check($r->current_password, $r->user()->password))
-            return response()->json(['message'=>'Current password is incorrect.'],422);
-        $r->user()->update(['password'=>\Illuminate\Support\Facades\Hash::make($r->password)]);
-        $r->user()->tokens()->delete();
-        return response()->json(['message'=>'Password changed. Please log in again.']);
-    });
+    // Profile (self-service)
+    Route::get('/profile',            [ProfileController::class, 'show']);
+    Route::put('/profile',            [ProfileController::class, 'update']);
+    Route::put('/profile/password',   [ProfileController::class, 'changePassword']);
+    Route::delete('/profile/account', [ProfileController::class, 'destroy']);
 
     // Search (Basic + Advanced)
     Route::get('/search', [SearchController::class,'index']);

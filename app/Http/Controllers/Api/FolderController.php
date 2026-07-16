@@ -41,7 +41,8 @@ class FolderController extends Controller
         $d = $request->validate([
             'name'             => 'required|string|max:255',
             'parent_id'        => 'nullable|exists:folders,id',
-            'visibility_scope' => 'nullable|in:private,dept,company,all_org',
+            'color'            => 'nullable|string|regex:/^#[0-9A-Fa-f]{6}$/',
+            'visibility_scope' => 'nullable|in:private,sub_dept,dept,company,all_org',
         ]);
 
         if (!empty($d['parent_id'])) {
@@ -83,12 +84,24 @@ class FolderController extends Controller
     {
         $this->authorize('update', $folder);
 
-        $sidebarFolders = UserDataScope::rootFolders()
+        $user = auth()->user();
+
+        $sidebarFolders = UserDataScope::rootFolders($user)
             ->select('id', 'name', 'color')
             ->limit(10)
             ->get();
 
-        return view('documents.folder_edit', compact('folder', 'sidebarFolders'));
+        $moveTargets = UserDataScope::folders($user)
+            ->where('id', '!=', $folder->id)
+            ->select('id', 'name', 'parent_id')
+            ->orderBy('name')
+            ->get()
+            ->map(fn ($f) => [
+                'id'   => $f->id,
+                'name' => $f->parent_id ? Folder::find($f->parent_id)?->name . ' / ' . $f->name : $f->name,
+            ]);
+
+        return view('documents.folder_edit', compact('folder', 'sidebarFolders', 'moveTargets'));
     }
 
     public function update(Request $request, Folder $folder): JsonResponse
@@ -97,8 +110,20 @@ class FolderController extends Controller
 
         $data = $request->validate([
             'name'             => 'sometimes|string|max:255',
-            'visibility_scope' => 'sometimes|in:private,dept,company,all_org',
+            'color'            => 'sometimes|nullable|string|regex:/^#[0-9A-Fa-f]{6}$/',
+            'visibility_scope' => 'sometimes|in:private,sub_dept,dept,company,all_org',
+            'parent_id'        => 'sometimes|nullable|exists:folders,id',
         ]);
+
+        if (array_key_exists('parent_id', $data)) {
+            if ($data['parent_id']) {
+                $parent = Folder::findOrFail($data['parent_id']);
+                $this->authorize('view', $parent);
+            }
+            if ((int) $data['parent_id'] === (int) $folder->id) {
+                return response()->json(['message' => 'A folder cannot be moved into itself.'], 422);
+            }
+        }
 
         if (isset($data['visibility_scope'])) {
             $data['visibility_scope'] = UserDataScope::capVisibilityForUser(
