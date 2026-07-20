@@ -13,7 +13,8 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 
-class ProcessBulkFileJob implements ShouldQueue
+// UI-REDESIGN: align the queued job class with its PSR-4 filename
+class BulkUploadJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 

@@ -21,15 +21,16 @@ class AutoIndexJob implements ShouldQueue
         $file = $this->file->fresh(['metadata', 'permissions']);
         if (!$file) return;
 
-        // Build searchable text from all sources
+        // UI-REDESIGN START: index every persisted metadata value
+        // Build searchable text from all sources. This keeps newly introduced
+        // SRS metadata fields searchable without maintaining a fragile key list.
         $parts = [
             $file->name,
             $file->document_type,
-            $file->getMeta('description'),
-            $file->getMeta('tags'),
-            $file->getMeta('ocr_text'),
-            $file->getMeta('original_filename'),
         ];
+        foreach ($file->metadata as $metadata) {
+            $parts[] = $metadata->meta_value;
+        }
 
         // Include custom field values
         $customValues = $file->customFieldValues()->with('definition')->get();
@@ -40,14 +41,12 @@ class AutoIndexJob implements ShouldQueue
             }
         }
 
-        // Include barcode value if present
-        $parts[] = $file->getMeta('barcode_value');
-
         $searchableText = implode(' ', array_filter($parts));
 
         SearchIndex::updateOrCreate(
             ['file_id'        => $file->id],
             ['searchable_text'=> $searchableText, 'indexed_at' => now()]
         );
+        // UI-REDESIGN END
     }
 }

@@ -1,11 +1,13 @@
 <?php
 namespace App\Services;
 
-use App\Jobs\{AutoIndexJob, MetadataExtractorJob, VirusScanJob};
+use App\Jobs\{AutoIndexJob, VirusScanJob};
 use App\Models\{CustomFieldValue, DocumentPermission, File, Folder};
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\{DB, Storage};
 use Illuminate\Support\Str;
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
 use ZipArchive;
 
 class FileUploadService
@@ -40,7 +42,11 @@ class FileUploadService
             $folder = Folder::findOrFail($data['folder_id']);
             $ext    = $uploadedFile->getClientOriginalExtension();
             $path   = sprintf('documents/%s/%s.%s', $folder->id, Str::uuid(), $ext);
-            Storage::disk(config('filesystems.default'))->put($path, file_get_contents($uploadedFile->getRealPath()));
+            // UI-REDESIGN START: durable storage and complete searchable upload metadata
+            $stored = Storage::disk(config('filesystems.default'))->put($path, file_get_contents($uploadedFile->getRealPath()));
+            if (!$stored) {
+                throw new \RuntimeException('The document could not be written to configured storage.');
+            }
 
             $file = File::create([
                 'folder_id'          => $data['folder_id'],
@@ -57,16 +63,36 @@ class FileUploadService
                 'is_deleted'         => false,
             ]);
 
-            $file->setMetaBatch([
+            $metadataKeys = [
                 'original_filename' => $uploadedFile->getClientOriginalName(),
-                'description'       => $data['description'] ?? null,
-                'tags'              => $data['tags'] ?? null,
+                'source_path'       => $data['source_path'] ?? $uploadedFile->getClientOriginalName(),
                 'document_type'     => $data['document_type'] ?? null,
+                'owner_name'        => $data['owner_name'] ?? null,
+                'file_id'           => $data['file_id'] ?? null,
+                'file_date'         => $data['file_date'] ?? null,
+                'department'        => $data['department'] ?? null,
+                'category'          => $data['category'] ?? null,
+                'subcategory'       => $data['subcategory'] ?? null,
+                'author'            => $data['author'] ?? null,
+                'description'       => $data['description'] ?? null,
+                'remarks'           => $data['remarks'] ?? null,
+                'tags'              => $data['tags'] ?? null,
+                'keywords'          => $data['keywords'] ?? null,
+                'document_number'   => $data['document_number'] ?? null,
+                'reference_number'  => $data['reference_number'] ?? null,
+                'barcode_value'     => $data['barcode_value'] ?? null,
+                'qr_value'          => $data['qr_value'] ?? null,
+                'status'            => $data['status'] ?? 'active',
+                'classification'    => $data['classification'] ?? null,
+                'security_level'    => $data['security_level'] ?? null,
                 'effective_date'    => $data['effective_date'] ?? null,
                 'expiry_date'       => $data['expiry_date'] ?? null,
+                'retention_date'    => $data['retention_date'] ?? null,
                 'confidentiality'   => $data['confidentiality'] ?? 'internal',
                 'download_count'    => '0',
-            ]);
+            ];
+            $file->setMetaBatch($metadataKeys);
+            // UI-REDESIGN END
 
             // FIXED: Persist custom_* fields from upload form
             foreach ($data as $key => $value) {
@@ -109,9 +135,11 @@ class FileUploadService
      */
     public function uploadZip(UploadedFile $zipFile, array $data, int $uploadedBy): array
     {
+        // UI-REDESIGN START: secure bounded ZIP upload and indexing
         $results      = [];
         $successCount = 0;
         $failCount    = 0;
+        $skippedCount = 0;
 
         $zip = new ZipArchive();
         $opened = $zip->open($zipFile->getRealPath());
@@ -120,37 +148,45 @@ class FileUploadService
             return ['file' => null, 'is_duplicate' => false, 'is_new_version' => false, 'error' => 'Could not open ZIP file.'];
         }
 
-        $tmpDir = sys_get_temp_dir() . '/dms_zip_' . Str::uuid();
-        mkdir($tmpDir, 0755, true);
-
         try {
-            $zip->extractTo($tmpDir);
-            $zip->close();
+            $allowedExtensions = array_values(array_diff(
+                explode(',', \App\Http\Requests\UploadFileRequest::ALLOWED_EXTENSIONS),
+                ['zip']
+            ));
 
-            $allowedMimes = ['pdf','doc','docx','xls','xlsx','ppt','pptx','jpg','jpeg','png','gif','txt','csv'];
-            $files        = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($tmpDir));
+            for ($index = 0; $index < $zip->numFiles; $index++) {
+                $entry = $zip->statIndex($index);
+                $entryName = str_replace('\\', '/', $entry['name'] ?? '');
+                if ($entryName === '' || str_ends_with($entryName, '/')) continue;
 
-            foreach ($files as $file) {
-                if ($file->isDir()) continue;
-                $ext = strtolower($file->getExtension());
-                if (!in_array($ext, $allowedMimes)) continue;
+                if ($index >= 100 || str_starts_with($entryName, '/') || preg_match('#(^|/)\.\.(/|$)#', $entryName)) {
+                    $skippedCount++;
+                    continue;
+                }
 
-                // Build a synthetic UploadedFile
-                $tmpPath     = $file->getRealPath();
-                $originalName = $file->getFilename();
-                $mimeType    = mime_content_type($tmpPath) ?: 'application/octet-stream';
-                $size        = filesize($tmpPath);
+                $ext = strtolower(pathinfo($entryName, PATHINFO_EXTENSION));
+                if (!in_array($ext, $allowedExtensions, true) || ($entry['size'] ?? 0) > 50 * 1024 * 1024) {
+                    $skippedCount++;
+                    continue;
+                }
 
-                // Copy to a temp location with proper extension for UploadedFile
-                $tmpCopy = tempnam(sys_get_temp_dir(), 'dms_') . '.' . $ext;
-                copy($tmpPath, $tmpCopy);
+                $contents = $zip->getFromIndex($index);
+                if ($contents === false) {
+                    $failCount++;
+                    continue;
+                }
 
+                $tmpCopy = tempnam(sys_get_temp_dir(), 'dms_zip_') . '.' . $ext;
+                file_put_contents($tmpCopy, $contents);
+                $originalName = basename($entryName);
+                $mimeType = mime_content_type($tmpCopy) ?: 'application/octet-stream';
                 $syntheticFile = new UploadedFile($tmpCopy, $originalName, $mimeType, null, true);
 
                 try {
                     $result = $this->upload($syntheticFile, array_merge($data, [
-                        'name'        => pathinfo($originalName, PATHINFO_FILENAME),
+                        'name'        => $originalName,
                         'upload_type' => 'single',
+                        'source_path' => $entryName,
                     ]), $uploadedBy);
 
                     $results[]  = $result;
@@ -162,8 +198,7 @@ class FileUploadService
                 }
             }
         } finally {
-            // Clean up extracted files
-            $this->rmdirRecursive($tmpDir);
+            $zip->close();
         }
 
         $firstFile = collect($results)->pluck('file')->filter()->first();
@@ -172,8 +207,14 @@ class FileUploadService
             'file'           => $firstFile,
             'is_duplicate'   => false,
             'is_new_version' => false,
-            'zip_results'    => ['success' => $successCount, 'failed' => $failCount, 'total' => $successCount + $failCount],
+            'zip_results'    => [
+                'success' => $successCount,
+                'failed'  => $failCount,
+                'skipped' => $skippedCount,
+                'total'   => $successCount + $failCount + $skippedCount,
+            ],
         ];
+        // UI-REDESIGN END
     }
 
     public function assignPermissions(File $file, array $permissions, int $grantedBy): void
@@ -194,17 +235,6 @@ class FileUploadService
         return \URL::temporarySignedRoute('files.stream', now()->addMinutes(15), ['file' => $file->id]);
     }
 
-    private function rmdirRecursive(string $dir): void
-    {
-        if (!is_dir($dir)) return;
-        foreach (scandir($dir) as $item) {
-            if ($item === '.' || $item === '..') continue;
-            $path = $dir . '/' . $item;
-            is_dir($path) ? $this->rmdirRecursive($path) : unlink($path);
-        }
-        rmdir($dir);
-    }
-
     /**
      * Synchronous OCR/text extraction so newly uploaded documents are searchable immediately.
      * Supports: PDF (pdftotext), DOCX, TXT/CSV, and Images (tesseract OCR).
@@ -216,15 +246,16 @@ class FileUploadService
         $meta = [];
 
         if ($ext === 'pdf') {
+            // UI-REDESIGN START: cross-platform OCR command execution
             // Try pdftotext (poppler-utils) for digital PDFs
-            $text = shell_exec("pdftotext " . escapeshellarg($path) . " - 2>/dev/null");
+            $text = $this->runCommand(['pdftotext', $path, '-']);
             if ($text && strlen(trim($text)) > 0) {
                 $meta['ocr_text']   = substr(trim($text), 0, 100000);
                 $meta['word_count'] = str_word_count($text);
             } elseif ($this->tesseractAvailable()) {
                 // Scanned PDF fallback: rasterise page 1 and OCR it
                 $tmpBase = sys_get_temp_dir() . '/dms_pdf_' . uniqid();
-                shell_exec("pdftoppm -r 200 -l 1 " . escapeshellarg($path) . " " . escapeshellarg($tmpBase) . " 2>/dev/null");
+                $this->runCommand(['pdftoppm', '-r', '200', '-l', '1', $path, $tmpBase]);
                 $candidate = $tmpBase . '-1.ppm';
                 if (!file_exists($candidate)) $candidate = $tmpBase . '-01.ppm';
                 if (file_exists($candidate)) {
@@ -238,12 +269,15 @@ class FileUploadService
                 }
             }
             // Page count
-            $info = shell_exec("pdfinfo " . escapeshellarg($path) . " 2>/dev/null");
+            $info = $this->runCommand(['pdfinfo', $path]);
             if ($info && preg_match('/Pages:\s+(\d+)/', $info, $m)) {
                 $meta['page_count'] = $m[1];
             }
-        } elseif (in_array($ext, ['doc', 'docx'])) {
-            $xml = shell_exec("unzip -p " . escapeshellarg($path) . " word/document.xml 2>/dev/null");
+            // UI-REDESIGN END
+        } elseif ($ext === 'docx') {
+            $archive = new ZipArchive();
+            $xml = $archive->open($path) === true ? $archive->getFromName('word/document.xml') : false;
+            if ($archive->status === ZipArchive::ER_OK) $archive->close();
             if ($xml) {
                 $text = strip_tags(html_entity_decode($xml));
                 $text = preg_replace('/\s+/', ' ', $text);
@@ -281,7 +315,7 @@ class FileUploadService
     private function runTesseract(string $imagePath): ?string
     {
         $outBase = sys_get_temp_dir() . '/dms_tess_' . uniqid();
-        shell_exec("tesseract " . escapeshellarg($imagePath) . " " . escapeshellarg($outBase) . " -l eng 2>/dev/null");
+        $this->runCommand(['tesseract', $imagePath, $outBase, '-l', 'eng']);
         $outFile = $outBase . '.txt';
         if (file_exists($outFile)) {
             $text = file_get_contents($outFile);
@@ -298,9 +332,22 @@ class FileUploadService
     {
         static $available = null;
         if ($available === null) {
-            $available = !empty(shell_exec('which tesseract 2>/dev/null'));
+            $available = (new ExecutableFinder())->find('tesseract') !== null;
         }
         return $available;
+    }
+
+    private function runCommand(array $command): ?string
+    {
+        $binary = (new ExecutableFinder())->find($command[0]);
+        if (!$binary) return null;
+
+        $command[0] = $binary;
+        $process = new Process($command);
+        $process->setTimeout(120);
+        $process->run();
+
+        return $process->isSuccessful() ? $process->getOutput() : null;
     }
 
 }

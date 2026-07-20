@@ -123,6 +123,12 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
     // Form 3 — Document Upload
     Route::middleware('permission:upload_files')->group(function () {
         Route::post('/files', [FileController::class,'upload']);
+        // UI-REDESIGN START: multiple and folder upload endpoints
+        Route::post('/files/batch', [FileController::class,'uploadBatch']);
+        Route::get('/files/batches/{batch}', [FileController::class,'batchStatus']);
+        Route::get('/files/check-id',   [\App\Http\Controllers\FileController::class,'checkId']);
+        Route::get('/files/generate-id',[\App\Http\Controllers\FileController::class,'generateId']);
+        // UI-REDESIGN END
     });
     Route::get('/files',                         [FileController::class,'index']);
     Route::get('/files/{file}',                  [FileController::class,'show']);
@@ -141,10 +147,6 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
     // Check-In / Check-Out (FIXED: these routes were missing from the API)
     Route::post('/files/{file}/checkout',        [FileController::class,'checkout']);
     Route::post('/files/{file}/checkin',         [FileController::class,'checkin']);
-
-    // File ID helpers (used by upload modal)
-    Route::get('/files/check-id',   [\App\Http\Controllers\FileController::class,'checkId']);
-    Route::get('/files/generate-id',[\App\Http\Controllers\FileController::class,'generateId']);
 
     // Profile (self-service API — used by registration dropdowns)
     Route::get('/profile', fn(\Illuminate\Http\Request $r) => response()->json(['data' => $r->user()->load(['roles','permissions','subDepartment.department.office.company.organization'])]));

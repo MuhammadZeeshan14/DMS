@@ -4,6 +4,10 @@
 
 @section('content')
 
+{{-- UI-REDESIGN START: standardized document workspace heading --}}
+<x-ui.page-header title="Document library" kicker="Workspace" description="Browse folders, manage files, and keep organizational knowledge in one place." icon="bi-folder2-open" />
+{{-- UI-REDESIGN END --}}
+
 {{-- Summary stats --}}
 <div class="row g-3 mb-4">
     <div class="col-6 col-lg-3">

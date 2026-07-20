@@ -13,6 +13,13 @@ window.onerror = function (msg, url, line) {
   console.error("🔥 JS CRASH:", msg, "at line:", line);
 };
 const API = '/api/v1';
+// UI-REDESIGN START: safe upload list rendering
+function escapeHtml(value) {
+  const node = document.createElement('div');
+  node.textContent = String(value ?? '');
+  return node.innerHTML;
+}
+// UI-REDESIGN END
 /** Return auth headers (Sanctum token stored in localStorage) */
 function authHeaders(extra = {}) {
   const token = localStorage.getItem('dms_token');
@@ -136,19 +143,46 @@ function fmtSize(b) {
 /* ─────────────────────────────────────────────────────────────
    1.  MODAL HELPERS
 ───────────────────────────────────────────────────────────── */
+// UI-REDESIGN START: accessible modal focus and keyboard management
+let _modalReturnFocus = null;
+
 function openModal(id) {
   const el = document.getElementById(id);
-  if (el) { el.classList.add('active'); el.style.display = 'flex'; }
+  if (!el) return;
+
+  _modalReturnFocus = document.activeElement;
+  el.classList.add('active');
+  el.style.display = 'flex';
+  el.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('modal-open');
+  requestAnimationFrame(() => {
+    const target = el.querySelector('[autofocus], input:not([type="hidden"]):not([disabled]), select:not([disabled]), button:not([disabled]), a[href]');
+    target?.focus();
+  });
 }
 
 function closeModal(id) {
   const el = document.getElementById(id);
-  if (el) { el.classList.remove('active'); el.style.display = 'none'; }
+  if (!el) return;
+
+  el.classList.remove('active');
+  el.style.display = 'none';
+  el.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('modal-open');
+  if (_modalReturnFocus instanceof HTMLElement) _modalReturnFocus.focus();
+  _modalReturnFocus = null;
 }
 
 function closeOnOverlay(e, id) {
   if (e.target === e.currentTarget) closeModal(id);
 }
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  const activeModal = document.querySelector('.modal-overlay.active');
+  if (activeModal?.id) closeModal(activeModal.id);
+});
+// UI-REDESIGN END
 
 /* ─────────────────────────────────────────────────────────────
    2.  UPLOAD MODAL — full single / multi / zip flow
@@ -187,23 +221,33 @@ function resetUploadModal() {
   renderMultiFileList();
 }
 
-/** Switch between Single / Multiple / ZIP tabs */
+// UI-REDESIGN START: unified single, multiple, folder, and ZIP picker behavior
+function openUploadPicker() {
+  const tab = document.getElementById('upload-type')?.value ?? 'single';
+  document.getElementById(tab === 'folder' ? 'folder-input' : 'file-input')?.click();
+}
+
+/** Switch between Single / Multiple / Folder / ZIP tabs */
 function setUploadTab(el, tab) {
   document.querySelectorAll('.upload-tab').forEach(t => t.classList.remove('active'));
   el.classList.add('active');
+  document.querySelectorAll('.upload-tab').forEach(t => t.setAttribute('aria-selected', String(t === el)));
   document.getElementById('upload-type').value = tab;
   const fi = document.getElementById('file-input');
   if (!fi) return;
   if (tab === 'multiple') {
     fi.multiple = true;
-    fi.removeAttribute('accept');
+    fi.accept = '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.bmp,.tif,.tiff,.webp,.msg,.eml';
+  } else if (tab === 'folder') {
+    fi.multiple = false;
   } else if (tab === 'zip') {
     fi.multiple = false;
     fi.accept = '.zip';
   } else {
     fi.multiple = false;
-    fi.accept = '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.zip';
+    fi.accept = '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.bmp,.tif,.tiff,.webp,.zip,.msg,.eml';
   }
+  clearSelectedFile();
 }
 
 /** Drag & drop */
@@ -220,7 +264,7 @@ function handleDrop(e) {
   const files = e.dataTransfer.files;
   if (!files.length) return;
   const tab = document.getElementById('upload-type')?.value ?? 'single';
-  if (tab === 'multiple') {
+  if (tab === 'multiple' || tab === 'folder') {
     _multiFiles = [..._multiFiles, ...Array.from(files)];
     renderMultiFileList();
     showFileSelectedSection(files[0]);
@@ -247,11 +291,21 @@ function handleFileSelect(e) {
   }
 }
 
+function handleFolderSelect(e) {
+  const files = Array.from(e.target.files ?? []);
+  if (!files.length) return;
+  _multiFiles = files;
+  renderMultiFileList();
+  showFileSelectedSection(files[0]);
+}
+// UI-REDESIGN END
+
 /** Show the metadata form section */
 function showFileSelectedSection(file) {
   document.getElementById('file-selected-section').style.display = 'block';
   document.getElementById('selected-file-name').textContent = file.name;
   document.getElementById('selected-file-size').textContent = fmtSize(file.size);
+  renderUploadPreview(file);
   // file type icon
   const ext = file.name.split('.').pop().toLowerCase();
   const icons = { pdf:'📕', doc:'📘', docx:'📘', xls:'📗', xlsx:'📗', ppt:'📙', pptx:'📙', jpg:'🖼', jpeg:'🖼', png:'🖼', gif:'🖼', txt:'📄', csv:'📊', zip:'🗜' };
@@ -273,18 +327,63 @@ function showFileSelectedSection(file) {
 function clearSelectedFile() {
   document.getElementById('file-selected-section')?.style.setProperty('display','none');
   document.getElementById('file-input').value = '';
+  const folderInput = document.getElementById('folder-input');
+  if (folderInput) folderInput.value = '';
   const btn = document.getElementById('upload-submit-btn');
   if (btn) btn.disabled = true;
   _multiFiles = [];
   renderMultiFileList();
+  clearUploadPreview();
 }
 
-/** Auto-generate a file ID from the filename */
-function autoGenerateFileId(name) {
-  const base = name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9]/g, '-').toUpperCase().slice(0, 20);
-  const ts = Date.now().toString().slice(-5);
+// UI-REDESIGN START: local upload preview lifecycle
+let _uploadPreviewUrl = null;
+function renderUploadPreview(file) {
+  clearUploadPreview();
+  const container = document.getElementById('upload-local-preview');
+  if (!container || !file) return;
+
+  const extension = file.name.split('.').pop()?.toLowerCase();
+  if (!file.type.startsWith('image/') && extension !== 'pdf') return;
+
+  _uploadPreviewUrl = URL.createObjectURL(file);
+  if (file.type.startsWith('image/')) {
+    const image = document.createElement('img');
+    image.src = _uploadPreviewUrl;
+    image.alt = `Preview of ${file.name}`;
+    container.appendChild(image);
+  } else {
+    const frame = document.createElement('iframe');
+    frame.src = _uploadPreviewUrl;
+    frame.title = `Preview of ${file.name}`;
+    container.appendChild(frame);
+  }
+  container.style.display = 'block';
+}
+
+function clearUploadPreview() {
+  const container = document.getElementById('upload-local-preview');
+  if (container) {
+    container.replaceChildren();
+    container.style.display = 'none';
+  }
+  if (_uploadPreviewUrl) URL.revokeObjectURL(_uploadPreviewUrl);
+  _uploadPreviewUrl = null;
+}
+// UI-REDESIGN END
+
+// UI-REDESIGN START: server-coordinated document identifier
+/** Auto-generate a file ID from the server. */
+async function autoGenerateFileId(name) {
   const el = document.getElementById('file-id-input');
-  if (el && !el.value) el.value = `${base}-${ts}`;
+  if (!el || el.value) return;
+  try {
+    const result = await api('GET', '/files/generate-id');
+    el.value = result.file_id;
+  } catch {
+    const base = name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9]/g, '-').toUpperCase().slice(0, 20);
+    el.value = `${base}-${Date.now().toString().slice(-5)}`;
+  }
 }
 
 /** Check file ID uniqueness */
@@ -293,16 +392,19 @@ async function checkFileId() {
   const st = document.getElementById('id-status');
   if (!el || !st || !el.value) return;
   try {
-    // Basic client-side pattern check — real uniqueness validated server-side
     const id = el.value.trim();
     if (id.length < 4) { st.textContent = '✕ Too short'; st.className = 'id-unavailable'; st.style.display = 'block'; return; }
-    st.textContent = '✓ Format looks good'; st.className = 'id-available'; st.style.display = 'block';
+    const result = await api('GET', `/files/check-id?file_id=${encodeURIComponent(id)}`);
+    st.textContent = result.available ? '✓ ID is available' : '✕ ID is already in use';
+    st.className = result.available ? 'id-available' : 'id-unavailable';
+    st.style.display = 'block';
   } catch {}
 }
 
 function resetIdStatus() {
   document.getElementById('id-status')?.style.setProperty('display','none');
 }
+// UI-REDESIGN END
 
 /** Load custom fields for a document type */
 async function loadCustomFields(docType) {
@@ -410,13 +512,15 @@ function renderMultiFileList() {
   const container = document.getElementById('multi-file-list');
   if (!container) return;
   if (!_multiFiles.length) { container.innerHTML = ''; return; }
+  // UI-REDESIGN START: reviewable batch file list with relative paths
   container.innerHTML = _multiFiles.map((f, i) => `
     <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f3f4f6;font-size:13px">
       <span>📄</span>
-      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f.name}</span>
+      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(f.webkitRelativePath || f.name)}</span>
       <span style="color:#9ca3af">${fmtSize(f.size)}</span>
       <button type="button" onclick="removeMultiFile(${i})" style="background:none;border:none;cursor:pointer;color:#dc2626;font-size:12px">✕</button>
     </div>`).join('');
+  // UI-REDESIGN END
 }
 function removeMultiFile(i) { _multiFiles.splice(i, 1); renderMultiFileList(); }
 
@@ -427,7 +531,7 @@ document.addEventListener('DOMContentLoaded', () => {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const tab = document.getElementById('upload-type')?.value ?? 'single';
-      if (tab === 'multiple') { await submitMultipleFiles(); }
+      if (tab === 'multiple' || tab === 'folder') { await submitMultipleFiles(form, tab); }
       else { await submitSingleFile(form); }
     });
   }
@@ -516,7 +620,8 @@ function uploadWithProgress(fd) {
   });
 }
 
-async function submitMultipleFiles() {
+// UI-REDESIGN START: atomic batch and folder upload submission
+async function submitMultipleFiles(form, uploadType = 'multiple') {
   if (!_multiFiles.length) { toast('No files selected', 'error'); return; }
   const btn = document.getElementById('upload-submit-btn');
   btn.disabled = true;
@@ -528,31 +633,53 @@ async function submitMultipleFiles() {
   }
   if (!folderId) { toast('Please select a target folder', 'error'); btn.disabled = false; return; }
 
-  let done = 0;
-  setProgress(0, `Uploading 0 / ${_multiFiles.length}`);
+  const batchData = new FormData(form);
+  batchData.delete('file');
+  batchData.set('folder_id', folderId);
+  batchData.set('upload_type', uploadType);
+  _multiFiles.forEach(file => {
+    batchData.append('files[]', file, file.name);
+    batchData.append('relative_paths[]', file.webkitRelativePath || file.name);
+  });
 
-  for (const file of _multiFiles) {
-    const fd = new FormData();
-    fd.append('file', file);
-    fd.append('folder_id', folderId);
-    fd.append('name', file.name);
-    fd.append('document_type', document.getElementById('doc-type-select')?.value || 'Other');
-    fd.append('upload_type', 'multiple');
-    const csrf = document.querySelector('meta[name=csrf-token]')?.content;
-    if (csrf) fd.append('_token', csrf);
-    try {
-      await api('POST', '/file', fd, true);
-      done++;
-      const pct = Math.round((done / _multiFiles.length) * 100);
-      setProgress(pct, `Uploading ${done} / ${_multiFiles.length}`);
-    } catch (err) {
-      toast(`Failed: ${file.name} — ${err.message}`, 'error');
-    }
+  setProgress(5, `Uploading ${_multiFiles.length} files...`);
+  btn.innerHTML = '<span class="dms-spinner"></span> Uploading batch...';
+  try {
+    const result = await uploadBatchWithProgress(batchData, _multiFiles.length);
+    const completed = result.data?.processed_files ?? 0;
+    const failed = result.data?.failed_files ?? 0;
+    setProgress(100, `Completed ${completed} of ${_multiFiles.length}`);
+    toast(failed ? `Uploaded ${completed}; ${failed} failed.` : `Uploaded ${completed} files successfully.`, failed ? 'warning' : 'success');
+    closeModal('upload-modal');
+    setTimeout(() => window.location.reload(), 800);
+  } catch (err) {
+    toast(`Batch upload failed: ${err.message}`, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="bi bi-cloud-arrow-up"></i> Upload';
   }
-  toast(`✓ Uploaded ${done} of ${_multiFiles.length} files.`);
-  closeModal('upload-modal');
-  setTimeout(() => window.location.reload(), 800);
 }
+
+function uploadBatchWithProgress(formData, fileCount) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API}/files/batch`);
+    Object.entries(authHeaders()).forEach(([name, value]) => xhr.setRequestHeader(name, value));
+    xhr.upload.addEventListener('progress', event => {
+      if (!event.lengthComputable) return;
+      const percent = Math.max(5, Math.round((event.loaded / event.total) * 90));
+      setProgress(percent, `Uploading ${fileCount} files... ${percent}%`);
+    });
+    xhr.addEventListener('load', () => {
+      const result = JSON.parse(xhr.responseText || '{}');
+      if (xhr.status >= 200 && xhr.status < 300) resolve(result);
+      else reject({ status: xhr.status, message: result.message ?? 'Batch upload failed', errors: result.errors });
+    });
+    xhr.addEventListener('error', () => reject({ message: 'Network error during batch upload' }));
+    xhr.send(formData);
+  });
+}
+// UI-REDESIGN END
 
 function setProgress(pct, label) {
   const bar = document.getElementById('upload-progress-bar');

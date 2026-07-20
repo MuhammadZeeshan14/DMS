@@ -57,6 +57,10 @@
 @endpush
 
 @section('content')
+
+{{-- UI-REDESIGN START: standardized employee creation heading --}}
+<x-ui.page-header title="Add employee" kicker="Administration" description="Create an account and place the employee within the organization hierarchy." icon="bi-person-plus" />
+{{-- UI-REDESIGN END --}}
 <div style="max-width:760px;width:100%;box-sizing:border-box">
 
     <div style="margin-bottom:18px">

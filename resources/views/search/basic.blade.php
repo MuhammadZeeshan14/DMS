@@ -3,6 +3,9 @@
 @section('page-title', 'Search Documents')
 
 @section('content')
+{{-- UI-REDESIGN START: standardized search heading --}}
+<x-ui.page-header title="Search documents" kicker="Discovery" description="Search names, tags, descriptions, and indexed document content." icon="bi-search" />
+{{-- UI-REDESIGN END --}}
 <div class="breadcrumb" style="margin-bottom:6px">
     <a href="{{ route('dashboard') }}">Home</a>
     <span class="bc-sep">›</span>

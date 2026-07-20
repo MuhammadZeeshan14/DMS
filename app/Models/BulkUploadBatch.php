@@ -6,15 +6,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class BulkUploadBatch extends Model
 {
-    protected $table = 'bulk_upload_tracking';
+    // UI-REDESIGN START: align bulk upload model with migration schema
+    protected $table = 'bulk_upload_batches';
     protected $fillable = [
-        'uploaded_by','folder_id','status','total_files',
-        'processed_files','failed_files','started_at','completed_at',
+        'created_by','folder_id','document_type','status','total_files',
+        'processed_files','failed_files','completed_at',
     ];
     protected $casts = [
-        'started_at'   => 'datetime',
         'completed_at' => 'datetime',
     ];
+    // UI-REDESIGN END
 
     public function items(): HasMany
     {

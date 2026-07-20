@@ -1,12 +1,13 @@
 {{-- resources/views/upload/modal.blade.php --}}
 {{-- Included in layouts/app.blade.php — available on every page --}}
 
-<div class="modal-overlay" id="upload-modal" onclick="closeOnOverlay(event, 'upload-modal')">
+{{-- UI-REDESIGN START: accessible enterprise upload workflow shell --}}
+<div class="modal-overlay" id="upload-modal" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle" onclick="closeOnOverlay(event, 'upload-modal')">
     <div class="dms-modal">
 
         <div class="dms-modal-header">
-            <div class="dms-modal-title">⬆ Upload Document</div>
-            <button class="dms-modal-close" onclick="closeModal('upload-modal')">✕</button>
+            <div class="dms-modal-title" id="uploadModalTitle"><i class="bi bi-cloud-arrow-up me-2"></i>Upload document</div>
+            <button class="dms-modal-close" type="button" aria-label="Close upload dialog" onclick="closeModal('upload-modal')">✕</button>
         </div>
 
         <div class="dms-modal-body">
@@ -19,6 +20,11 @@
                 <div class="upload-tab" onclick="setUploadTab(this, 'multiple')" data-tab="multiple">
                     📋 Multiple Files
                 </div>
+                {{-- UI-REDESIGN START: folder upload mode --}}
+                <div class="upload-tab" onclick="setUploadTab(this, 'folder')" data-tab="folder">
+                    <i class="bi bi-folder-plus"></i> Folder Upload
+                </div>
+                {{-- UI-REDESIGN END --}}
                 <div class="upload-tab" onclick="setUploadTab(this, 'zip')" data-tab="zip">
                     🗜 ZIP Archive
                 </div>
@@ -37,21 +43,28 @@
 
                 {{-- Drop zone --}}
                 <div class="drop-zone" id="drop-zone"
-                     onclick="document.getElementById('file-input').click()"
+                     onclick="openUploadPicker()"
                      ondragover="handleDragOver(event)"
                      ondragleave="handleDragLeave(event)"
                      ondrop="handleDrop(event)">
                     <div class="drop-zone-icon">⬆</div>
                     <div class="drop-zone-title">Drag & drop or click Browse</div>
-                    <div class="drop-zone-sub">PDF, DOCX, TXT, XLS, XLSX, PPT, Images — max 100MB</div>
+                    {{-- UI-REDESIGN: upload limit matches the validated server contract --}}
+                    <div class="drop-zone-sub">PDF, Office, images, text, ZIP, MSG and EML — max 50 MB each</div>
                     <button type="button" class="btn btn-outline btn-sm"
-                            onclick="event.stopPropagation(); document.getElementById('file-input').click()">
+                            onclick="event.stopPropagation(); openUploadPicker()">
                         Browse
                     </button>
                     <input type="file" id="file-input" name="file" style="display:none"
-                           accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.zip"
+                           accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.bmp,.tif,.tiff,.webp,.zip,.msg,.eml"
                            onchange="handleFileSelect(event)">
+                    {{-- UI-REDESIGN: directory picker preserves relative paths for folder uploads --}}
+                    <input type="file" id="folder-input" style="display:none" webkitdirectory directory multiple
+                           onchange="handleFolderSelect(event)">
                 </div>
+
+                {{-- UI-REDESIGN: accessible selected-file list for batch uploads --}}
+                <div id="multi-file-list" class="upload-file-list" aria-live="polite"></div>
 
                 {{-- Selected file card (hidden until file chosen) --}}
                 <div id="file-selected-section" style="display:none">
@@ -64,6 +77,9 @@
                         </div>
                         <div class="clear-file-btn" onclick="clearSelectedFile()" title="Remove">✕</div>
                     </div>
+
+                    {{-- UI-REDESIGN: safe local preview for selected PDF and image uploads --}}
+                    <div id="upload-local-preview" class="upload-local-preview" style="display:none"></div>
 
                     {{-- Row 1: Owner Name + File ID --}}
                     <div class="form-row">
@@ -153,6 +169,86 @@
                     </div>
 
                     {{-- Dynamic custom fields (loaded via AJAX by document type) --}}
+                    {{-- UI-REDESIGN START: SRS upload metadata fields --}}
+                    <details class="upload-metadata-details">
+                        <summary>Classification and indexing details</summary>
+                        <div class="form-row mt-3">
+                            <div class="form-group">
+                                <label class="form-label" for="upload-document-number">Document Number</label>
+                                <input class="form-control" id="upload-document-number" name="document_number" maxlength="100">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="upload-reference-number">Reference Number</label>
+                                <input class="form-control" id="upload-reference-number" name="reference_number" maxlength="100">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label class="form-label" for="upload-category">Category</label>
+                                <input class="form-control" id="upload-category" name="category" maxlength="150">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="upload-subcategory">Subcategory</label>
+                                <input class="form-control" id="upload-subcategory" name="subcategory" maxlength="150">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label class="form-label" for="upload-author">Author</label>
+                                <input class="form-control" id="upload-author" name="author" maxlength="255">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="upload-department">Department</label>
+                                <input class="form-control" id="upload-department" name="department" maxlength="255">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label class="form-label" for="upload-classification">Classification</label>
+                                <select class="form-control form-select" id="upload-classification" name="classification">
+                                    <option value="">Unclassified</option>
+                                    <option value="public">Public</option>
+                                    <option value="internal">Internal</option>
+                                    <option value="restricted">Restricted</option>
+                                    <option value="confidential">Confidential</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="upload-status">Document Status</label>
+                                <select class="form-control form-select" id="upload-status" name="status">
+                                    <option value="active">Active</option>
+                                    <option value="draft">Draft</option>
+                                    <option value="superseded">Superseded</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label class="form-label" for="upload-barcode">Barcode</label>
+                                <input class="form-control" id="upload-barcode" name="barcode_value" maxlength="255">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="upload-qr">QR Value</label>
+                                <input class="form-control" id="upload-qr" name="qr_value" maxlength="255">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label class="form-label" for="upload-expiry">Expiry Date</label>
+                                <input class="form-control" id="upload-expiry" type="date" name="expiry_date">
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="upload-retention">Retention Date</label>
+                                <input class="form-control" id="upload-retention" type="date" name="retention_date">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="upload-remarks">Remarks</label>
+                            <textarea class="form-control" id="upload-remarks" name="remarks" rows="2" maxlength="2000"></textarea>
+                        </div>
+                    </details>
+                    {{-- UI-REDESIGN END --}}
+
                     <div id="custom-fields-section" style="display:none">
                         <div class="custom-fields-divider">
                             <span>Custom Fields — <span id="custom-fields-type-label"></span></span>
@@ -177,6 +273,12 @@
                     </div>
 
                     {{-- Upload progress --}}
+                    {{-- UI-REDESIGN: visible indexing expectation for OCR-capable files --}}
+                    <div id="ocr-hint-banner" class="upload-processing-hint" style="display:none" role="status">
+                        <i class="bi bi-stars"></i>
+                        OCR and full-text indexing will run automatically after upload.
+                    </div>
+
                     <div id="upload-progress-bar" style="display:none; margin-top:12px">
                         <div class="progress-track">
                             <div class="progress-fill" id="progress-fill" style="width:0%"></div>
@@ -199,3 +301,4 @@
         </div>
     </div>
 </div>
+{{-- UI-REDESIGN END --}}

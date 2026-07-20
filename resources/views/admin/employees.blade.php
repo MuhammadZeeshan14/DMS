@@ -42,6 +42,10 @@ tr:hover td { background: #f9fafb; }
 
 @section('content')
 
+{{-- UI-REDESIGN START: standardized employee management heading --}}
+<x-ui.page-header title="Employees" kicker="Administration" description="Manage access, roles, status, and document permissions for your workforce." icon="bi-people" />
+{{-- UI-REDESIGN END --}}
+
 <div class="section-header" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center">
     <div style="display:flex;gap:10px;flex-wrap:wrap">
         <a href="{{ route('admin.employees') }}" class="btn {{ !request()->routeIs('admin.pending') ? 'btn-primary' : 'btn-outline-secondary' }} btn-sm">

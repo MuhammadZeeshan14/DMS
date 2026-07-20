@@ -60,6 +60,10 @@
 @endpush
 
 @section('content')
+
+{{-- UI-REDESIGN START: standardized profile heading --}}
+<x-ui.page-header title="Profile settings" kicker="Your account" description="Manage your personal details, security, and profile image." icon="bi-person-circle" />
+{{-- UI-REDESIGN END --}}
 <div class="profile-layout">
 
     {{-- LEFT: Avatar + Nav --}}

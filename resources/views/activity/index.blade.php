@@ -39,6 +39,10 @@ td { padding: 11px 16px; border-bottom: 1px solid #f3f4f6; font-size: 12px; }
 
 @section('content')
 
+{{-- UI-REDESIGN START: standardized activity heading --}}
+<x-ui.page-header :title="$isAdmin ? 'Activity log' : 'My activity'" kicker="Audit trail" description="Review document and account events in chronological order." icon="bi-activity" />
+{{-- UI-REDESIGN END --}}
+
 @if($isAdmin)
 <div style="margin-bottom:16px">
     <a href="{{ route('admin.activity') }}" class="btn btn-outline btn-sm">

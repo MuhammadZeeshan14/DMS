@@ -3,6 +3,9 @@
 @section('page-title', 'Saved Searches')
 
 @section('content')
+{{-- UI-REDESIGN START: standardized saved-search heading --}}
+<x-ui.page-header title="Saved searches" kicker="Discovery" description="Run and manage the searches you use most often." icon="bi-bookmark-star" />
+{{-- UI-REDESIGN END --}}
 <div class="breadcrumb" style="margin-bottom:6px">
     <a href="{{ route('dashboard') }}">Home</a>
     <span class="bc-sep">›</span>

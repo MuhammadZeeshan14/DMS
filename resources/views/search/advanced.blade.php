@@ -3,6 +3,9 @@
 @section('page-title', 'Advanced Search')
 
 @section('content')
+{{-- UI-REDESIGN START: standardized advanced-search heading --}}
+<x-ui.page-header title="Advanced search" kicker="Discovery" description="Combine metadata, ownership, date, and confidentiality filters." icon="bi-sliders" />
+{{-- UI-REDESIGN END --}}
 <div class="breadcrumb" style="margin-bottom:6px">
     <a href="{{ route('dashboard') }}">Home</a>
     <span class="bc-sep">›</span>

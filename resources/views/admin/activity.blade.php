@@ -63,6 +63,10 @@ tr:hover td { background: #fafafa; }
 
 @section('content')
 
+{{-- UI-REDESIGN START: standardized admin audit heading --}}
+<x-ui.page-header title="System activity" kicker="Administration" description="Monitor account, document, and governance events across the organization." icon="bi-activity" />
+{{-- UI-REDESIGN END --}}
+
 <div style="margin-bottom:16px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between">
     <div style="display:flex;gap:10px;flex-wrap:wrap">
         <a href="{{ route('admin.employees') }}" class="btn btn-outline btn-sm">

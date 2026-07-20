@@ -18,7 +18,11 @@ return new class extends Migration
             $table->timestamp('indexed_at')->nullable();
         });
         // FULLTEXT index — must be raw SQL
-        DB::statement('ALTER TABLE search_index ADD FULLTEXT ft_searchable (searchable_text)');
+        // UI-REDESIGN START: portable search-index migration for automated upload tests
+        if (DB::getDriverName() === 'mysql') {
+            DB::statement('ALTER TABLE search_index ADD FULLTEXT ft_searchable (searchable_text)');
+        }
+        // UI-REDESIGN END
     }
 
     /**

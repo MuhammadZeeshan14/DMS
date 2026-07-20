@@ -2,7 +2,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\{ActivityLog, CustomFieldValue, DocumentPermission, File, Folder};
+use App\Http\Requests\{UploadBatchRequest, UploadFileRequest};
+use App\Models\{ActivityLog, BulkUploadBatch, BulkUploadItem, CustomFieldValue, DocumentPermission, File, Folder};
 use App\Services\{CheckInOutService, FileUploadService};
 use App\Support\UserDataScope;
 use Illuminate\Http\JsonResponse;
@@ -17,29 +18,22 @@ class FileController extends Controller
         private CheckInOutService $checkInOutSvc
     ) {}
 
-    public function upload(Request $request): JsonResponse
+    // UI-REDESIGN START: complete single, ZIP, multiple, and folder upload API
+    public function upload(UploadFileRequest $request): JsonResponse
     {
         $this->authorize('create', File::class);
-
-        $request->validate([
-            'file'          => ['required', 'file', 'max:51200', 'mimes:pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,png,gif,txt,csv,zip'],
-            'folder_id'     => 'required|exists:folders,id',
-            'name'          => 'required|string|max:255',
-            'document_type' => 'required|string|max:100',
-            'description'   => 'nullable|string|max:2000',
-            'tags'          => 'nullable|string|max:500',
-            'effective_date'=> 'nullable|date',
-            'expiry_date'   => 'nullable|date',
-            'confidentiality'=>'nullable|in:public,internal,confidential',
-            'permissions'   => 'nullable|array',
-            'permissions.*.employee_id'=>'required_with:permissions|exists:employees,id',
-            'permissions.*.permission' =>'required_with:permissions|in:view,download,edit,admin',
-        ]);
 
         $folder = Folder::findOrFail($request->folder_id);
         $this->authorize('view', $folder);
 
         $result = $this->svc->upload($request->file('file'), $request->all(), $request->user()->id);
+        if (!$result['file']) {
+            return response()->json([
+                'message'     => $result['error'] ?? 'No supported files were found in the archive.',
+                'zip_results' => $result['zip_results'] ?? null,
+            ], 422);
+        }
+
         ActivityLog::record('upload', $result['file'], [
             'is_duplicate'   => $result['is_duplicate'],
             'is_new_version' => $result['is_new_version'],
@@ -49,9 +43,140 @@ class FileController extends Controller
             'data'           => $this->formatFile($result['file']),
             'is_duplicate'   => $result['is_duplicate'],
             'is_new_version' => $result['is_new_version'],
+            'zip_results'    => $result['zip_results'] ?? null,
             'message'        => $result['is_duplicate'] ? 'Duplicate detected.' : ($result['is_new_version'] ? 'New version uploaded.' : 'File uploaded.'),
         ], $result['is_duplicate'] ? 200 : 201);
     }
+
+    public function uploadBatch(UploadBatchRequest $request): JsonResponse
+    {
+        $this->authorize('create', File::class);
+
+        $rootFolder = Folder::findOrFail($request->integer('folder_id'));
+        $this->authorize('view', $rootFolder);
+        $uploadedFiles = $request->file('files', []);
+        $relativePaths = $request->input('relative_paths', []);
+
+        $batch = BulkUploadBatch::create([
+            'created_by'      => $request->user()->id,
+            'folder_id'       => $rootFolder->id,
+            'document_type'   => $request->string('document_type')->toString(),
+            'total_files'     => count($uploadedFiles),
+            'processed_files' => 0,
+            'failed_files'    => 0,
+            'status'          => 'processing',
+        ]);
+
+        foreach ($uploadedFiles as $index => $uploadedFile) {
+            $relativePath = $relativePaths[$index] ?? $uploadedFile->getClientOriginalName();
+            $item = $batch->items()->create([
+                'original_filename' => $uploadedFile->getClientOriginalName(),
+                'status'            => 'processing',
+            ]);
+
+            try {
+                $targetFolder = $request->input('upload_type') === 'folder'
+                    ? $this->resolveFolderUploadPath($rootFolder, $relativePath, $request->user()->id)
+                    : $rootFolder;
+
+                $payload = array_merge($request->except(['files', 'relative_paths']), [
+                    'folder_id'   => $targetFolder->id,
+                    'name'        => $uploadedFile->getClientOriginalName(),
+                    'upload_type' => 'single',
+                    'source_path' => $relativePath,
+                ]);
+                if ($request->filled('file_id')) {
+                    $payload['file_id'] = sprintf('%s-%03d', $request->input('file_id'), $index + 1);
+                }
+                $result = $this->svc->upload($uploadedFile, $payload, $request->user()->id);
+
+                $item->update(['file_id' => $result['file']->id, 'status' => 'success']);
+                $batch->increment('processed_files');
+                ActivityLog::record('upload', $result['file'], [
+                    'batch_id'       => $batch->id,
+                    'source_path'    => $relativePath,
+                    'is_duplicate'   => $result['is_duplicate'],
+                    'is_new_version' => $result['is_new_version'],
+                ]);
+            } catch (\Throwable $exception) {
+                report($exception);
+                $item->update([
+                    'status'        => 'failed',
+                    'error_message' => mb_substr($exception->getMessage(), 0, 2000),
+                ]);
+                $batch->increment('failed_files');
+            }
+        }
+
+        $batch->refresh();
+        $status = $batch->failed_files === 0
+            ? 'completed'
+            : ($batch->processed_files > 0 ? 'partial_failure' : 'failed');
+        $batch->update(['status' => $status, 'completed_at' => now()]);
+
+        return response()->json([
+            'message' => $status === 'completed'
+                ? "Uploaded {$batch->processed_files} files successfully."
+                : "Uploaded {$batch->processed_files} files; {$batch->failed_files} failed.",
+            'data' => $this->formatBatch($batch->fresh('items')),
+        ], $status === 'partial_failure' ? 207 : ($status === 'failed' ? 422 : 201));
+    }
+
+    public function batchStatus(Request $request, BulkUploadBatch $batch): JsonResponse
+    {
+        abort_unless($request->user()->isAdmin() || $batch->created_by === $request->user()->id, 403);
+
+        return response()->json(['data' => $this->formatBatch($batch->load('items'))]);
+    }
+
+    private function resolveFolderUploadPath(Folder $root, string $relativePath, int $createdBy): Folder
+    {
+        $normalized = str_replace('\\', '/', trim($relativePath));
+        $segments = array_values(array_filter(explode('/', dirname($normalized)), fn ($segment) => $segment !== '' && $segment !== '.'));
+
+        if (count($segments) > 20 || collect($segments)->contains(fn ($segment) => $segment === '..')) {
+            throw new \InvalidArgumentException('The uploaded folder path is invalid or too deeply nested.');
+        }
+
+        $current = $root;
+        foreach ($segments as $segment) {
+            $safeName = trim(preg_replace('/[\x00-\x1F<>:"|?*]/u', '-', $segment));
+            if ($safeName === '') {
+                throw new \InvalidArgumentException('The uploaded folder path contains an invalid folder name.');
+            }
+
+            $current = Folder::firstOrCreate([
+                'parent_id'  => $current->id,
+                'name'       => mb_substr($safeName, 0, 255),
+                'is_deleted' => false,
+            ], [
+                'visibility_scope' => $root->visibility_scope,
+                'created_by'       => $createdBy,
+            ]);
+        }
+
+        return $current;
+    }
+
+    private function formatBatch(BulkUploadBatch $batch): array
+    {
+        return [
+            'id'              => $batch->id,
+            'status'          => $batch->status,
+            'total_files'     => $batch->total_files,
+            'processed_files' => $batch->processed_files,
+            'failed_files'    => $batch->failed_files,
+            'completed_at'    => $batch->completed_at?->toIso8601String(),
+            'items'           => $batch->relationLoaded('items') ? $batch->items->map(fn (BulkUploadItem $item) => [
+                'id'                => $item->id,
+                'original_filename' => $item->original_filename,
+                'status'            => $item->status,
+                'file_id'           => $item->file_id,
+                'error_message'      => $item->error_message,
+            ])->values() : null,
+        ];
+    }
+    // UI-REDESIGN END
 
     public function index(Request $request): JsonResponse
     {

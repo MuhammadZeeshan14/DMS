@@ -3,6 +3,9 @@
 @section('page-title', $file->name)
 
 @section('content')
+{{-- UI-REDESIGN START: standardized document preview heading --}}
+<x-ui.page-header :title="$file->name" kicker="Document preview" description="Review metadata, version status, permissions, and available document actions." icon="bi-file-earmark-text" />
+{{-- UI-REDESIGN END --}}
 <div class="breadcrumb" style="margin-bottom:6px">
     <a href="{{ route('dashboard') }}">Home</a>
    @foreach($breadcrumbs as $bc)

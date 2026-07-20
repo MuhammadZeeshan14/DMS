@@ -3,6 +3,9 @@
 @section('page-title', 'Recent Files')
 
 @section('content')
+{{-- UI-REDESIGN START: standardized recent documents heading --}}
+<x-ui.page-header title="Recent documents" kicker="Workspace" description="Quickly return to documents you recently viewed or updated." icon="bi-clock-history" />
+{{-- UI-REDESIGN END --}}
 <div class="breadcrumb" style="margin-bottom:6px">
     <a href="{{ route('dashboard') }}">Home</a>
     <span class="bc-sep">›</span>

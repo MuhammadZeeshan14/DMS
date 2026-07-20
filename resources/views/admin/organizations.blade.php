@@ -27,6 +27,10 @@
 
 @section('content')
 
+{{-- UI-REDESIGN START: standardized organization management heading --}}
+<x-ui.page-header title="Organization hierarchy" kicker="Administration" description="Manage organizations, companies, offices, departments, and sub-departments." icon="bi-diagram-3" />
+{{-- UI-REDESIGN END --}}
+
 <div class="d-flex align-items-center justify-content-between mb-4">
     <p class="text-muted mb-0">Manage your organization hierarchy: Organization → Company → Office → Department → Sub-Department</p>
     <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addOrgModal">

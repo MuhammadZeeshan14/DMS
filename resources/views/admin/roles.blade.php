@@ -48,6 +48,9 @@
 @endpush
 
 @section('content')
+{{-- UI-REDESIGN START: standardized role management heading --}}
+<x-ui.page-header title="Roles and permissions" kicker="Administration" description="Review system roles, access scopes, and permission coverage." icon="bi-shield-check" />
+{{-- UI-REDESIGN END --}}
 <div class="roles-page">
 
 <div style="margin-bottom:20px;display:flex;gap:10px;flex-wrap:wrap">

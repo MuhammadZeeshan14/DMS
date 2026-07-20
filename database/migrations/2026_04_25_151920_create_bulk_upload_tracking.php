@@ -31,6 +31,7 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::dropIfExists('bulk_upload_tracking');
+        // UI-REDESIGN: match the table created by up() so rollbacks remain safe
+        Schema::dropIfExists('bulk_upload_batches');
     }
 };

@@ -50,6 +50,10 @@
 
 @section('content')
 
+{{-- UI-REDESIGN START: standardized approvals heading --}}
+<x-ui.page-header title="Pending approvals" kicker="Administration" description="Review and activate employee access requests." icon="bi-person-check" />
+{{-- UI-REDESIGN END --}}
+
 <div style="margin-bottom:20px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between">
     <div style="display:flex;gap:10px;flex-wrap:wrap">
         <a href="{{ route('admin.employees') }}" class="btn btn-outline btn-sm">

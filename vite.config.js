@@ -5,8 +5,8 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
     plugins: [
         laravel({
-            // FIXED: include dms.js in Vite build
-            input: ['resources/css/app.css', 'resources/js/app.js', 'resources/js/dms.js'],
+            // UI-REDESIGN: app.css and app.js are the canonical application asset entry points.
+            input: ['resources/css/app.css', 'resources/js/app.js'],
             refresh: true,
         }),
         tailwindcss(),

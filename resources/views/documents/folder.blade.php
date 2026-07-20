@@ -4,6 +4,10 @@
 
 @section('content')
 
+{{-- UI-REDESIGN START: standardized folder heading --}}
+<x-ui.page-header :title="$folder->name" kicker="Folder" description="Review sub-folders, files, ownership, and document activity." icon="bi-folder-fill" />
+{{-- UI-REDESIGN END --}}
+
 {{-- Stats bar --}}
 <div class="d-flex flex-wrap gap-3 mb-4">
     <div class="dms-stat-pill"><i class="bi bi-folder2-open text-warning me-2"></i><strong>{{ $stats['sub_folders'] }}</strong> sub-folders</div>

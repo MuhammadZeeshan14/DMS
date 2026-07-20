@@ -136,6 +136,10 @@
 @endpush
 
 @section('content')
+
+{{-- UI-REDESIGN START: standardized permission management heading --}}
+<x-ui.page-header :title="'Permissions for '.$employee->name" kicker="Administration" description="Control the employee’s roles, capabilities, and document access." icon="bi-key" />
+{{-- UI-REDESIGN END --}}
 <div class="perm-page">
 
     <a href="{{ route('admin.employees') }}" class="back-link">

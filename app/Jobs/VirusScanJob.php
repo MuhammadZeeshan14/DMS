@@ -7,6 +7,8 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\{InteractsWithQueue, SerializesModels};
 use Illuminate\Support\Facades\{Log, Storage};
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
 
 class VirusScanJob implements ShouldQueue
 {
@@ -23,9 +25,15 @@ class VirusScanJob implements ShouldQueue
             $path = Storage::disk(config('filesystems.default'))->path($this->file->file_path);
 
             // Try ClamAV if available; otherwise mark as clean (dev mode)
-            if (extension_loaded('clamav') || $this->clamavAvailable()) {
-                $result = shell_exec("clamscan --no-summary {$path} 2>&1");
+            if ($this->clamavAvailable()) {
+                // UI-REDESIGN START: cross-platform virus scanner invocation
+                $binary = (new ExecutableFinder())->find('clamscan');
+                $process = new Process([$binary, '--no-summary', $path]);
+                $process->setTimeout(120);
+                $process->run();
+                $result = $process->getOutput().$process->getErrorOutput();
                 $status = str_contains($result ?? '', 'OK') ? 'clean' : 'infected';
+                // UI-REDESIGN END
             } else {
                 // Dev fallback — mark clean immediately
                 $status = 'clean';
@@ -51,7 +59,7 @@ class VirusScanJob implements ShouldQueue
 
     private function clamavAvailable(): bool
     {
-        exec('which clamscan 2>/dev/null', $out);
-        return !empty($out);
+        // UI-REDESIGN: executable discovery works on Windows and Unix hosts
+        return (new ExecutableFinder())->find('clamscan') !== null;
     }
 }

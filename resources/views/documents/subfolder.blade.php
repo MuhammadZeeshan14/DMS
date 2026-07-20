@@ -6,6 +6,10 @@
 
 @section('content')
 
+{{-- UI-REDESIGN START: standardized sub-folder heading --}}
+<x-ui.page-header :title="$folder->name" kicker="Document workspace" description="Find, review, and manage the documents stored in this folder." icon="bi-folder2-open" />
+{{-- UI-REDESIGN END --}}
+
 {{-- Breadcrumb --}}
 <div class="breadcrumb" style="margin-bottom:14px">
     <a href="{{ route('dashboard') }}">Home</a>

@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="en">
+{{-- UI-REDESIGN START: themed application document shell --}}
+<html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -9,13 +10,19 @@
     <meta name="user-roles"       content="{{ json_encode(auth()->user()->roles->pluck('role_name') ?? []) }}">
     <meta name="user-data-scope"  content="{{ auth()->user()->getBroadestDataScope() }}">
     <title>DMS Pro — @yield('title', 'Dashboard')</title>
+    <script>
+        // UI-REDESIGN: Apply the saved theme before paint to prevent a color flash.
+        document.documentElement.dataset.theme = localStorage.getItem('dms_theme') === 'dark' ? 'dark' : 'light';
+    </script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('css/dms.css') }}">
     @stack('styles')
+    {{-- UI-REDESIGN: Load the shared design system after page legacy styles so theme tokens win consistently. --}}
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body>
+<body class="app-shell">
+{{-- UI-REDESIGN END --}}
 
 @php
     $user       = auth()->user();
@@ -44,7 +51,9 @@
     </div>
 
     {{-- Main nav — visible to all authenticated users --}}
-    <div class="sidebar-section">Main</div>
+    {{-- UI-REDESIGN START: workflow-oriented sidebar navigation --}}
+    <div class="sidebar-scroll">
+    <div class="sidebar-section">Workspace</div>
     <a href="{{ route('dashboard') }}"
        class="sidebar-item {{ request()->routeIs('dashboard') ? 'active' : '' }}"
        data-label="Dashboard">
@@ -59,11 +68,6 @@
        class="sidebar-item {{ request()->routeIs('files.recent') ? 'active' : '' }}"
        data-label="Recent Files">
         <i class="bi bi-clock-history icon"></i><span>Recent Files</span>
-    </a>
-    <a href="{{ route('search.basic') }}"
-       class="sidebar-item {{ request()->routeIs('search.basic') ? 'active' : '' }}"
-       data-label="Search">
-        <i class="bi bi-search icon"></i><span>Search</span>
     </a>
     <a href="{{ route('activity.index') }}"
        class="sidebar-item {{ request()->routeIs('activity.index') ? 'active' : '' }}"
@@ -83,7 +87,7 @@
     {{-- ── Admin section — HIDDEN from non-admin users ── --}}
     @if($isAdmin)
     <div class="sidebar-divider"></div>
-    <div class="sidebar-section">Admin</div>
+    <div class="sidebar-section">Administration</div>
     <a href="{{ route('admin.employees') }}"
        class="sidebar-item {{ request()->routeIs('admin.employees*') ? 'active' : '' }}"
        data-label="Employees">
@@ -136,7 +140,12 @@
     </div>
 
     <div class="sidebar-divider"></div>
-    <div class="sidebar-section">Search</div>
+    <div class="sidebar-section">Search &amp; discovery</div>
+    <a href="{{ route('search.basic') }}"
+       class="sidebar-item {{ request()->routeIs('search.basic') ? 'active' : '' }}"
+       data-label="Search">
+        <i class="bi bi-search icon"></i><span>Search documents</span>
+    </a>
     <a href="{{ route('search.advanced') }}"
        class="sidebar-item {{ request()->routeIs('search.advanced') ? 'active' : '' }}"
        data-label="Advanced Search">
@@ -147,6 +156,8 @@
        data-label="Saved Searches">
         <i class="bi bi-bookmark-fill icon"></i><span>Saved Searches</span>
     </a>
+    </div>
+    {{-- UI-REDESIGN END --}}
 
     {{-- User info at bottom --}}
     <div class="sidebar-bottom">
@@ -178,31 +189,25 @@
 {{-- ════════════════════════════════════════════════════════
      LOGOUT CONFIRMATION MODAL
 ════════════════════════════════════════════════════════ --}}
-<div class="modal fade" id="logoutModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered" style="max-width:380px">
-        <div class="modal-content border-0" style="border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.18)">
-            <div class="modal-body text-center" style="padding:36px 28px 28px">
-                <div style="width:58px;height:58px;background:#fef3c7;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 16px">
-                    <i class="bi bi-box-arrow-right" style="font-size:24px;color:#d97706"></i>
-                </div>
-                <h5 style="font-weight:700;color:#111827;margin-bottom:8px;font-size:17px">Sign Out?</h5>
-                <p style="font-size:13px;color:#6b7280;margin-bottom:24px;line-height:1.5">
-                    You'll be logged out of your session.<br>Any unsaved work may be lost.
-                </p>
-                <div style="display:flex;gap:10px;justify-content:center">
-                    <button type="button" class="btn btn-outline-secondary"
-                            style="border-radius:8px;font-size:13px;font-weight:600;padding:8px 24px"
-                            data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn"
-                            style="background:#ef4444;color:#fff;border-radius:8px;font-size:13px;font-weight:700;border:none;padding:8px 24px"
-                            onclick="document.getElementById('logout-form').submit()">
-                        <i class="bi bi-box-arrow-right me-1"></i>Sign Out
+{{-- UI-REDESIGN START: accessible, theme-aware logout confirmation --}}
+<div class="modal fade" id="logoutModal" tabindex="-1" aria-labelledby="logoutModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+            <div class="modal-body text-center p-4">
+                <div class="logout-modal-icon" aria-hidden="true"><i class="bi bi-box-arrow-right"></i></div>
+                <h2 class="logout-modal-title" id="logoutModalTitle">Sign out?</h2>
+                <p class="logout-modal-copy">You’ll be logged out of your session. Any unsaved work may be lost.</p>
+                <div class="d-flex gap-2 justify-content-center">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-danger" onclick="document.getElementById('logout-form').submit()">
+                        <i class="bi bi-box-arrow-right"></i>Sign Out
                     </button>
                 </div>
             </div>
         </div>
     </div>
 </div>
+{{-- UI-REDESIGN END --}}
 
 {{-- Mobile sidebar overlay --}}
 <div class="sidebar-overlay d-lg-none" id="sidebarOverlay"></div>
@@ -213,7 +218,7 @@
 <div class="main" id="main">
     <header class="topbar">
         <div class="topbar-left">
-            <button class="btn btn-link d-lg-none p-0 me-2 text-dark" id="sidebarToggle">
+            <button class="topbar-icon-btn d-lg-none me-2" id="sidebarToggle" aria-label="Open navigation" aria-expanded="false">
                 <i class="bi bi-list fs-4"></i>
             </button>
             <h1 class="topbar-title">@yield('page-title', 'Dashboard')</h1>
@@ -239,29 +244,34 @@
             <form action="{{ route('search.basic') }}" method="GET"
                   class="topbar-search d-none d-md-flex">
                 <i class="bi bi-search" style="color:#9ca3af;font-size:13px"></i>
-                <input type="text" name="q" placeholder="Quick search files…"
+                <input type="text" name="q" placeholder="Search documents…"
                        value="{{ request('q') }}" autocomplete="off">
             </form>
+            {{-- UI-REDESIGN START: persistent theme switcher --}}
+            <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle color theme" aria-pressed="false">
+                <i class="bi bi-moon-stars"></i>
+            </button>
+            {{-- UI-REDESIGN END --}}
             @if($canFolders)
             <a href="{{ route('folder.create') }}" class="btn btn-outline btn-sm">
-                <i class="bi bi-folder-plus me-1"></i>New Folder
+                <i class="bi bi-folder-plus"></i><span class="action-label">New Folder</span>
             </a>
             @endif
             @if($canUpload)
             <button class="btn btn-primary btn-sm" onclick="openUploadModal()">
-                <i class="bi bi-cloud-upload-fill me-1"></i>Upload
+                <i class="bi bi-cloud-upload-fill"></i><span class="action-label">Upload</span>
             </button>
             @endif
         </div>
     </header>
 
     @if(session('success'))
-        <div class="flash flash-success">
+        <div class="flash flash-success" role="status" data-auto-dismiss>
             <i class="bi bi-check-circle-fill me-2"></i>{{ session('success') }}
         </div>
     @endif
     @if(session('error'))
-        <div class="flash flash-error">
+        <div class="flash flash-error" role="alert">
             <i class="bi bi-exclamation-triangle-fill me-2"></i>{{ session('error') }}
         </div>
     @endif
@@ -276,18 +286,23 @@
 
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-<script src="{{ asset('js/dms.js') }}"></script>
 @stack('scripts')
 
+{{-- UI-REDESIGN START: accessible shell interactions using existing contracts --}}
 <script>
 /* ── Mobile sidebar ── */
 $('#sidebarToggle').on('click', function () {
     $('#sidebar').addClass('open');
     $('#sidebarOverlay').addClass('active');
+    $(this).attr('aria-expanded', 'true');
 });
 $('#sidebarOverlay').on('click', function () {
     $('#sidebar').removeClass('open');
     $(this).removeClass('active');
+    $('#sidebarToggle').attr('aria-expanded', 'false').trigger('focus');
+});
+$(document).on('keydown', function (event) {
+    if (event.key === 'Escape' && $('#sidebar').hasClass('open')) $('#sidebarOverlay').trigger('click');
 });
 
 /* ── Desktop sidebar collapse/expand ── */
@@ -332,5 +347,6 @@ fetch('/admin/pending-count', {
 }).catch(() => {});
 @endif
 </script>
+{{-- UI-REDESIGN END --}}
 </body>
 </html>

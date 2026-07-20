@@ -3,6 +3,9 @@
 @section('page-title', 'Edit Document')
 
 @section('content')
+{{-- UI-REDESIGN START: standardized metadata editor heading --}}
+<x-ui.page-header :title="'Edit '.$file->name" kicker="Document metadata" description="Update classification, dates, tags, and descriptive information." icon="bi-pencil-square" />
+{{-- UI-REDESIGN END --}}
 <div class="breadcrumb" style="margin-bottom:6px">
     <a href="{{ route('dashboard') }}">Home</a>
     <span class="bc-sep">›</span>

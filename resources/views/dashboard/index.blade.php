@@ -52,6 +52,7 @@
 @endphp
 
 {{-- ── Welcome Banner ── --}}
+{{-- UI-REDESIGN START: focused dashboard welcome and primary actions --}}
 <div class="welcome-banner">
     <div class="welcome-text">
         <h2>{{ $greeting }}, {{ Str::before($user->name, ' ') }} 👋</h2>
@@ -74,6 +75,7 @@
         </a>
     </div>
 </div>
+{{-- UI-REDESIGN END --}}
 
 {{-- ── Stat Cards ── --}}
 <div class="stats-row" style="margin-bottom:28px">

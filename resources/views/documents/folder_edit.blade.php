@@ -3,6 +3,9 @@
 @section('page-title', 'Edit Folder')
 
 @section('content')
+{{-- UI-REDESIGN START: standardized folder editor heading --}}
+<x-ui.page-header :title="'Edit '.$folder->name" kicker="Folder settings" description="Update folder details and visibility without changing its contents." icon="bi-folder-symlink" />
+{{-- UI-REDESIGN END --}}
 <div style="max-width:520px">
     <a href="{{ route('folder.show', $folder) }}" class="btn btn-outline btn-sm mb-3">
         <i class="bi bi-arrow-left me-1"></i>Back to folder
