@@ -3,8 +3,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\{UploadBatchRequest, UploadFileRequest};
+use App\Jobs\AutoIndexJob;
 use App\Models\{ActivityLog, BulkUploadBatch, BulkUploadItem, CustomFieldValue, DocumentPermission, File, Folder};
-use App\Services\{CheckInOutService, FileUploadService};
+use App\Services\{CheckInOutService, FileMetadataService, FileUploadService};
 use App\Support\UserDataScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,7 +16,8 @@ class FileController extends Controller
 {
     public function __construct(
         private FileUploadService $svc,
-        private CheckInOutService $checkInOutSvc
+        private CheckInOutService $checkInOutSvc,
+        private FileMetadataService $metadataService
     ) {}
 
     // UI-REDESIGN START: complete single, ZIP, multiple, and folder upload API
@@ -153,6 +155,10 @@ class FileController extends Controller
                 'visibility_scope' => $root->visibility_scope,
                 'created_by'       => $createdBy,
             ]);
+            // UI-REDESIGN: folder uploads inherit explicit access from their parent folder
+            if ($current->wasRecentlyCreated) {
+                $current->inheritPermissionsFrom($current->parent, $createdBy);
+            }
         }
 
         return $current;
@@ -205,7 +211,7 @@ class FileController extends Controller
     public function show(Request $request, File $file): JsonResponse
     {
         $this->authorize('view', $file);
-        $file->load(['folder', 'uploadedBy', 'metadata', 'permissions.employee']);
+        $file->load(['folder', 'uploadedBy', 'metadata', 'customFieldValues.definition', 'permissions.employee']);
         $file->setMeta('last_accessed_at', now()->toIso8601String());
         ActivityLog::record('view', $file);
 
@@ -243,12 +249,7 @@ class FileController extends Controller
         $v = $request->validate([
             'name'           => 'sometimes|string|max:255',
             'document_type'  => 'sometimes|string|max:100',
-            'description'    => 'nullable|string|max:2000',
-            'tags'           => 'nullable|string|max:500',
-            'effective_date' => 'nullable|date',
-            'expiry_date'    => 'nullable|date',
-            'confidentiality'=> 'sometimes|in:public,internal,confidential',
-        ]);
+        ] + FileMetadataService::validationRules('sometimes'));
 
         if (isset($v['name'])) {
             $file->update(['name' => $v['name']]);
@@ -259,20 +260,36 @@ class FileController extends Controller
             unset($v['document_type']);
         }
 
-        $file->setMetaBatch($v);
-
+        // UI-REDESIGN START: complete SRS metadata API update
+        $dynamicCustomFields = [];
         foreach ($request->all() as $key => $value) {
-            if (str_starts_with($key, 'custom_') && $value !== null && $value !== '') {
-                CustomFieldValue::updateOrCreate(
-                    ['file_id' => $file->id, 'field_key' => substr($key, 7)],
-                    ['field_value' => $value]
-                );
+            if (str_starts_with($key, 'custom_')) {
+                $dynamicCustomFields[substr($key, 7)] = $value;
             }
         }
 
+        $file = $this->metadataService->sync($file, $v);
+
+        foreach ($dynamicCustomFields as $key => $value) {
+            $value = trim((string) $value);
+            if ($value === '') {
+                $file->customFieldValues()->where('field_key', $key)->whereNull('custom_field_definition_id')->delete();
+                continue;
+            }
+
+            CustomFieldValue::updateOrCreate(
+                ['file_id' => $file->id, 'field_key' => $key],
+                ['field_value' => $value, 'value' => $value]
+            );
+        }
+        if ($dynamicCustomFields !== []) {
+            (new AutoIndexJob($file->fresh(['metadata', 'customFieldValues'])))->handle();
+        }
+        // UI-REDESIGN END
+
         ActivityLog::record('edit_metadata', $file);
 
-        return response()->json(['data' => $this->formatFile($file->fresh(['metadata']))]);
+        return response()->json(['data' => $this->formatFile($file->fresh(['metadata', 'customFieldValues.definition']))]);
     }
 
     public function updatePermissions(Request $request, File $file): JsonResponse
@@ -370,7 +387,16 @@ class FileController extends Controller
             'checked_out_at'    => $f->checked_out_at?->toIso8601String(),
             'folder'            => $f->relationLoaded('folder') ? ['id' => $f->folder?->id, 'name' => $f->folder?->name] : null,
             'uploaded_by'       => $f->relationLoaded('uploadedBy') ? ['id' => $f->uploadedBy?->id, 'name' => $f->uploadedBy?->name] : null,
+            // UI-REDESIGN START: include custom metadata values in file API payload
             'metadata'          => $f->relationLoaded('metadata') ? $f->metadata->pluck('meta_value', 'meta_key') : null,
+            'custom_fields'     => $f->relationLoaded('customFieldValues') ? $f->customFieldValues->map(fn ($value) => [
+                'id'          => $value->custom_field_definition_id,
+                'field_key'   => $value->field_key ?? $value->definition?->field_name,
+                'label'       => $value->definition?->field_label ?? $value->field_key,
+                'value'       => $value->display_value,
+                'is_required' => (bool) ($value->definition?->is_required ?? false),
+            ])->values() : null,
+            // UI-REDESIGN END
             'permissions'       => $f->relationLoaded('permissions') ? $f->permissions->map(fn ($p) => [
                 'employee_id' => $p->employee_id,
                 'name'        => $p->employee?->name,

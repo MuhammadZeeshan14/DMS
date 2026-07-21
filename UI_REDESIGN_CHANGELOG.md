@@ -103,6 +103,53 @@ This increment completes only the first approved partial feature. No folder-mana
 | `resources/css/dms.css` | Upload presentation | Styles batch lists, metadata disclosure and processing hints with semantic theme tokens. | complete upload and indexing workflow |
 | `tests/Feature/UploadAndIndexingTest.php` | Regression coverage | Covers tracked multiple upload, preserved folder hierarchy, extended metadata persistence and search indexing. | upload and indexing regression coverage |
 
+## SRS feature completion 2: folder management
+
+This increment completes folder management only. Metadata administration and the remaining partial/missing SRS modules have not been started.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `database/migrations/2026_07_20_000001_create_folder_permissions_table.php` | Folder access | Adds explicit per-employee view/edit/admin grants with unique recipients and indexed lookups. | explicit folder access grants |
+| `database/migrations/2026_07_20_000002_create_folder_favorites_table.php` | Favorites | Adds per-user folder favorites without changing folder records. | per-user folder favorites |
+| `app/Models/FolderPermission.php` | Folder access | Adds the folder, employee and grantor relationships for explicit access. | explicit folder permission model |
+| `app/Models/FolderFavorite.php` | Favorites | Adds the per-user favorite relationship model. | per-user folder favorite model |
+| `app/Models/Folder.php` | Folder domain | Adds permission/favorite relationships, access-level checks and permission inheritance for nested folders. | folder access and favorite relationships |
+| `app/Models/Employee.php` | Employee relationships | Adds folder permission and favorite relationships. | employee folder access relationships |
+| `app/Services/FolderManagementService.php` | Copy, statistics and access | Deep-copies accessible folder trees and stored files with storage cleanup, calculates recursive statistics, and synchronizes grants across existing descendants. | recursive folder copy with storage rollback; recursive folder statistics; recursive explicit folder permission synchronization |
+| `app/Http/Controllers/Api/FolderController.php` | Folder API | Adds safe copy, favorites, statistics and access endpoints; rejects hierarchy cycles and duplicate destination names; supplies move/share editor data. Existing create/update/delete routes remain compatible. | complete folder listing state and statistics; hierarchy-safe folder move; folder copy, favorite, sharing, and statistics endpoints |
+| `app/Http/Controllers/DocumentController.php` | Folder workspace | Supplies favorite collections and recursive counts, sizes, owner totals, file types and last-upload data to Blade views. | favorite folder workspace summary; recursive folder statistics in the workspace |
+| `app/Support/UserDataScope.php` | Visibility | Includes explicitly shared folders and their documents in scoped queries and honors inherited access. | include explicit folder access grants; explicit permissions inherit through the ancestor chain; visible folders expose their contained documents; folder permission levels govern contained file actions |
+| `app/Policies/FolderPolicy.php` | Authorization | Adds separate copy, favorite and sharing abilities, and requires edit/admin folder grants for mutation/destructive actions. | folder copy, sharing, and favorite abilities |
+| `app/Policies/FilePolicy.php` | Contained documents | Uses the folder-grant level when viewing, downloading, editing, deleting or sharing files contained by an accessible folder. | governed by the corresponding `UserDataScope` review tags |
+| `app/Http/Controllers/Api/FileController.php` | Folder upload integration | Newly created directory-upload folders inherit the parent folder’s explicit access grants. | folder uploads inherit explicit access from their parent folder |
+| `routes/api.php` | Folder API routes | Adds favorites, statistics, copy and permission endpoints before the generic folder route. | complete folder management endpoints |
+| `resources/views/documents/index.blade.php` | Folder library | Adds favorite-folder quick access and favorite/copy actions to folder rows. | favorite folder quick access; folder favorite and copy actions |
+| `resources/views/documents/folder.blade.php` | Folder workspace | Adds favorite, copy and settings actions plus recursive folder/file/owner/size statistics. | folder workspace actions; recursive folder statistics display |
+| `resources/views/documents/subfolder.blade.php` | Nested workspace | Adds favorite/copy/settings actions and fixes structured breadcrumb rendering. | subfolder favorite and management actions; consistent structured breadcrumbs |
+| `resources/views/documents/folder_edit.blade.php` | Folder settings | Adds safe destination selection, copy action and scoped per-employee access-level editing. | hierarchy-safe folder destination editor; explicit folder access editor; explicit folder access submission |
+| `resources/js/dms.js` | Folder interactions | Adds optimistic favorite toggling and an accessible copy dialog with destination selection and server validation. | folder favorites and copy workflow |
+| `resources/css/dms.css` | Folder presentation | Adds responsive, themed access-recipient controls. | complete folder management controls |
+| `tests/Feature/FolderManagementTest.php` | Regression coverage | Covers cycle prevention, private favorites, descendant access propagation, deep copy/storage, contained-file visibility and recursive statistics. | folder management regression coverage |
+
+## SRS feature completion 3: metadata management
+
+This increment completes document metadata management only. It does not introduce new database tables, routes, approval workflow, notifications, reports, or backup behavior.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `app/Models/File.php` | Metadata access | Adds an approved SRS metadata-key bridge so existing Blade/API code can safely read metadata-backed values such as document number, classification, category, tags and dates from `files_metadata`. Existing file columns and relationships remain unchanged. | SRS metadata bridge |
+| `app/Services/FileMetadataService.php` | Metadata workflow | Centralizes SRS field definitions, validation-compatible rules, blank-value deletion, tag/keyword normalization, DB-defined custom field syncing, and automatic search reindexing after updates. | complete SRS metadata management service |
+| `app/Models/CustomFieldDefinition.php` | Custom fields | Aligns the model fillable/casts/accessors with the existing custom field migration columns used by the controllers and views. | align custom field model with SRS metadata schema |
+| `app/Models/CustomFieldValue.php` | Custom fields | Adds a display-value accessor that supports both legacy dynamic values and DB-defined custom field values. | custom metadata value display helper |
+| `app/Http/Controllers/FileController.php` | Web metadata editing | Supplies complete metadata field definitions, metadata values, custom field definitions, and custom field values to the editor; updates all SRS metadata through the shared service and reindexes search. | complete metadata editor data; complete SRS metadata update workflow |
+| `app/Http/Controllers/Api/FileController.php` | Metadata API | Expands `PATCH /api/v1/files/{file}/metadata` to accept complete SRS metadata, blank clearing, custom fields, dynamic `custom_*` values, custom field response data, and immediate reindexing. Existing endpoint and payload compatibility are preserved. | complete SRS metadata API update; include custom metadata values in file API payload |
+| `app/Http/Controllers/SearchController.php` | Metadata search | Makes basic and advanced search metadata-aware across the complete SRS metadata set, adds structured filters for category, department, classification and status, and fixes the advanced-search input contract. | complete metadata-aware advanced search inputs; search across complete SRS metadata fields; keywords search includes all descriptive SRS metadata; structured SRS metadata filters |
+| `resources/views/documents/edit.blade.php` | Metadata editor | Replaces the partial metadata form with grouped sections for identifiers, taxonomy, lifecycle, descriptors, remarks and DB-defined custom fields while preserving the existing `PUT /files/{file}` route and field names. | complete SRS metadata editor |
+| `resources/views/documents/preview.blade.php` | Metadata preview | Displays complete saved SRS metadata, custom fields, workflow state and document actions in a review-friendly preview layout. | complete SRS metadata preview |
+| `resources/views/search/advanced.blade.php` | Metadata search UI | Aligns the form with controller field names and adds filters for document ID, descriptors, category, department, classification, confidentiality, status, dates, size, owner and OCR inclusion. | metadata-aware advanced search form |
+| `resources/css/dms.css` | Metadata presentation | Adds responsive, theme-aware styles for metadata edit, preview, definition-list and search panels. | complete metadata management screens |
+| `tests/Feature/MetadataManagementTest.php` | Regression coverage | Covers complete web metadata updates, custom fields, metadata rendering, API blank clearing, dynamic custom fields, search reindexing and structured metadata search. | metadata management regression coverage |
+
 ## Verification coverage
 
 - `tests/Feature/UiRenderingTest.php` verifies the themed guest shell on sign-in and password-recovery routes (`guest shell rendering regression coverage`).

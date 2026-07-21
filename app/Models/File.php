@@ -8,6 +8,32 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class File extends Model {
     use SoftDeletes;
 
+    // UI-REDESIGN START: SRS metadata bridge
+    public const SRS_METADATA_KEYS = [
+        'file_id',
+        'description',
+        'department',
+        'category',
+        'subcategory',
+        'author',
+        'owner',
+        'subject',
+        'tags',
+        'keywords',
+        'document_number',
+        'reference_number',
+        'barcode_value',
+        'qr_code_value',
+        'classification',
+        'confidentiality',
+        'status',
+        'effective_date',
+        'expiry_date',
+        'retention_date',
+        'remarks',
+    ];
+    // UI-REDESIGN END
+
     protected $fillable = [
         'folder_id','name','file_path','file_type','document_type',
         'file_size','checksum','version','parent_file_id',
@@ -34,8 +60,24 @@ class File extends Model {
     public function customFieldValues(): HasMany { return $this->hasMany(CustomFieldValue::class, 'file_id'); }
     public function permissions(): HasMany   { return $this->hasMany(DocumentPermission::class); }
 
+    // UI-REDESIGN START: SRS metadata bridge
+    public function getAttribute($key): mixed {
+        if (is_string($key) && in_array($key, self::SRS_METADATA_KEYS, true) && !array_key_exists($key, $this->attributes)) {
+            return $this->getMeta($key);
+        }
+
+        return parent::getAttribute($key);
+    }
+
+    public function metadataMap(): \Illuminate\Support\Collection {
+        $metadata = $this->relationLoaded('metadata') ? $this->metadata : $this->metadata()->get();
+        return $metadata->pluck('meta_value', 'meta_key');
+    }
+    // UI-REDESIGN END
+
     public function getMeta(string $key, mixed $default = null): mixed {
-        $m = $this->metadata->firstWhere('meta_key', $key);
+        $metadata = $this->relationLoaded('metadata') ? $this->metadata : $this->metadata()->get();
+        $m = $metadata->firstWhere('meta_key', $key);
         return $m ? $m->meta_value : $default;
     }
     public function setMeta(string $key, mixed $value): void {

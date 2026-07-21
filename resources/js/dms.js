@@ -812,6 +812,99 @@ function wireFolderActions() {
   });
 }
 
+// UI-REDESIGN START: folder favorites and copy workflow
+async function toggleFolderFavorite(folderId, button) {
+  const isFavorite = button?.getAttribute('aria-pressed') === 'true';
+  try {
+    const result = await api(isFavorite ? 'DELETE' : 'POST', `/folders/${folderId}/favorite`);
+    const nextState = Boolean(result.is_favorite);
+    button?.setAttribute('aria-pressed', String(nextState));
+    button?.setAttribute('title', nextState ? 'Remove from favorites' : 'Add to favorites');
+    const icon = button?.querySelector('i');
+    if (icon) icon.className = `bi ${nextState ? 'bi-star-fill text-warning' : 'bi-star'}`;
+    const label = button?.querySelector('span');
+    if (label) label.textContent = nextState ? 'Favorited' : 'Favorite';
+    if (!nextState) document.querySelector(`[data-favorite-folder-card="${folderId}"]`)?.remove();
+    toast(result.message);
+  } catch (err) {
+    toast(err.message || 'Could not update favorite.', 'error');
+  }
+}
+
+async function openCopyFolderModal(folderId, folderName, currentParentId = null) {
+  document.getElementById('copy-folder-modal')?.remove();
+  const html = `
+    <div class="modal-overlay" id="copy-folder-modal" role="dialog" aria-modal="true" aria-labelledby="copyFolderTitle" onclick="closeOnOverlay(event,'copy-folder-modal')">
+      <div class="dms-modal" style="max-width:460px">
+        <div class="dms-modal-header">
+          <div class="dms-modal-title" id="copyFolderTitle"><i class="bi bi-copy"></i> Copy folder</div>
+          <button type="button" class="dms-modal-close" aria-label="Close copy dialog" onclick="closeModal('copy-folder-modal')">&times;</button>
+        </div>
+        <div class="dms-modal-body">
+          <div class="form-group mb-3">
+            <label class="form-label" for="copy-folder-name">Copy name</label>
+            <input class="form-control" id="copy-folder-name" maxlength="255" value="${escapeHtml(folderName)} Copy">
+          </div>
+          <div class="form-group mb-3">
+            <label class="form-label" for="copy-folder-parent">Destination</label>
+            <select class="form-control form-select" id="copy-folder-parent"><option value="">Root level</option></select>
+          </div>
+          <p class="form-hint">Accessible files and the complete nested folder structure will be copied.</p>
+        </div>
+        <div class="dms-modal-footer">
+          <button type="button" class="btn btn-outline" onclick="closeModal('copy-folder-modal')">Cancel</button>
+          <button type="button" class="btn btn-primary" id="copy-folder-submit">Copy folder</button>
+        </div>
+      </div>
+    </div>`;
+  document.body.insertAdjacentHTML('beforeend', html);
+
+  const select = document.getElementById('copy-folder-parent');
+  try {
+    const folders = await api('GET', '/dropdowns/folders');
+    const blockedIds = new Set([Number(folderId)]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      folders.forEach(folder => {
+        if (blockedIds.has(Number(folder.parent_id)) && !blockedIds.has(Number(folder.id))) {
+          blockedIds.add(Number(folder.id));
+          changed = true;
+        }
+      });
+    }
+    folders.filter(folder => !blockedIds.has(Number(folder.id))).forEach(folder => {
+      const option = new Option(folder.name, folder.id, false, Number(folder.id) === Number(currentParentId));
+      select.appendChild(option);
+    });
+  } catch {
+    select.innerHTML = '<option value="">Root level</option>';
+  }
+
+  document.getElementById('copy-folder-submit')?.addEventListener('click', async event => {
+    const name = document.getElementById('copy-folder-name')?.value.trim();
+    if (!name) { toast('Copy name is required.', 'error'); return; }
+    event.currentTarget.disabled = true;
+    event.currentTarget.innerHTML = '<span class="dms-spinner"></span> Copying...';
+    try {
+      const result = await api('POST', `/folders/${folderId}/copy`, {
+        name,
+        parent_id: select?.value || null,
+      });
+      toast(result.message);
+      window.location.href = `/folders/${result.data.id}`;
+    } catch (err) {
+      toast(err.message || 'Folder copy failed.', 'error');
+      event.currentTarget.disabled = false;
+      event.currentTarget.textContent = 'Copy folder';
+    }
+  });
+
+  openModal('copy-folder-modal');
+  setTimeout(() => document.getElementById('copy-folder-name')?.focus(), 100);
+}
+// UI-REDESIGN END
+
 /* ─────────────────────────────────────────────────────────────
    4.  FILE ACTIONS — view, download, delete, edit metadata
 ───────────────────────────────────────────────────────────── */

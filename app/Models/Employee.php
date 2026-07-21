@@ -63,6 +63,18 @@ class Employee extends Authenticatable
         return $this->hasMany(Folder::class, 'created_by');
     }
 
+    // UI-REDESIGN START: employee folder access relationships
+    public function folderPermissions(): HasMany
+    {
+        return $this->hasMany(FolderPermission::class);
+    }
+
+    public function folderFavorites(): HasMany
+    {
+        return $this->hasMany(FolderFavorite::class);
+    }
+    // UI-REDESIGN END
+
     // ── Permission helpers ────────────────────────────────────────────────────
 
     public function hasPermission(string $name): bool

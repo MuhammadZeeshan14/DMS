@@ -7,14 +7,15 @@ use App\Support\UserDataScope;
 
 class FilePolicy
 {
+    // UI-REDESIGN START: folder-level file authorization
     public function view(Employee $e, File $f): bool
     {
-        return $e->hasPermission('view_files') && UserDataScope::canAccessFile($e, $f);
+        return $e->hasPermission('view_files') && UserDataScope::canAccessFile($e, $f, 'view');
     }
 
     public function download(Employee $e, File $f): bool
     {
-        return $e->hasPermission('download_files') && UserDataScope::canAccessFile($e, $f);
+        return $e->hasPermission('download_files') && UserDataScope::canAccessFile($e, $f, 'download');
     }
 
     public function update(Employee $e, File $f): bool
@@ -23,17 +24,17 @@ class FilePolicy
             return false;
         }
 
-        return UserDataScope::canAccessFile($e, $f);
+        return UserDataScope::canAccessFile($e, $f, 'edit');
     }
 
     public function delete(Employee $e, File $f): bool
     {
-        return $e->hasPermission('delete_files') && UserDataScope::canAccessFile($e, $f);
+        return $e->hasPermission('delete_files') && UserDataScope::canAccessFile($e, $f, 'admin');
     }
 
     public function share(Employee $e, File $f): bool
     {
-        return $e->hasPermission('manage_permissions') && UserDataScope::canAccessFile($e, $f);
+        return $e->hasPermission('manage_permissions') && UserDataScope::canAccessFile($e, $f, 'admin');
     }
 
     public function create(Employee $e): bool
@@ -43,7 +44,7 @@ class FilePolicy
 
     public function checkin(Employee $e, File $f): bool
     {
-        if (!UserDataScope::canAccessFile($e, $f)) {
+        if (!UserDataScope::canAccessFile($e, $f, 'edit')) {
             return false;
         }
 
@@ -54,4 +55,5 @@ class FilePolicy
     {
         return $this->update($e, $f);
     }
+    // UI-REDESIGN END
 }

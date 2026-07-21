@@ -16,6 +16,40 @@ class Folder extends Model {
     public function files(): HasMany       { return $this->hasMany(File::class); }
     public function createdBy(): BelongsTo { return $this->belongsTo(Employee::class,'created_by')->with(['subDepartment.department.office']); }
 
+    // UI-REDESIGN START: folder access and favorite relationships
+    public function permissions(): HasMany { return $this->hasMany(FolderPermission::class); }
+    public function favorites(): HasMany   { return $this->hasMany(FolderFavorite::class); }
+
+    public function employeeCanAccess(int $employeeId, string $level = 'view'): bool
+    {
+        $hierarchy = ['view' => 1, 'edit' => 2, 'admin' => 3];
+        $permission = $this->permissions()->where('employee_id', $employeeId)->value('permission');
+
+        return ($hierarchy[$permission] ?? 0) >= ($hierarchy[$level] ?? 1);
+    }
+
+    public function isFavoriteFor(int $employeeId): bool
+    {
+        return $this->favorites()->where('employee_id', $employeeId)->exists();
+    }
+
+    public function inheritPermissionsFrom(Folder $parent, int $grantedBy): void
+    {
+        $rows = $parent->permissions()->get()->map(fn (FolderPermission $permission) => [
+            'folder_id'   => $this->id,
+            'employee_id' => $permission->employee_id,
+            'permission'  => $permission->permission,
+            'granted_by'  => $grantedBy,
+            'created_at'  => now(),
+            'updated_at'  => now(),
+        ])->all();
+
+        if ($rows) {
+            FolderPermission::upsert($rows, ['folder_id', 'employee_id'], ['permission', 'granted_by', 'updated_at']);
+        }
+    }
+    // UI-REDESIGN END
+
     public function getAncestors(): array {
         $ancestors = []; $current = $this;
         while ($current->parent_id) {

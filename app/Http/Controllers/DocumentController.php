@@ -3,11 +3,15 @@ namespace App\Http\Controllers;
 
 use App\Models\File;
 use App\Models\Folder;
+use App\Services\FolderManagementService;
 use App\Support\UserDataScope;
 use Illuminate\Support\Facades\Auth;
 
 class DocumentController extends Controller
 {
+    // UI-REDESIGN: recursive folder management service
+    public function __construct(private FolderManagementService $folderService) {}
+
     public function index()
     {
         $user = Auth::user();
@@ -16,12 +20,24 @@ class DocumentController extends Controller
             ->withCount(['children as sub_folder_count' => fn ($q) => $q->where('is_deleted', false)])
             ->get()
             ->map(function ($folder) use ($user) {
+                // UI-REDESIGN START: recursive root folder summary
                 $descendantIds = array_merge([$folder->id], $folder->getAllDescendantIds());
                 $folder->total_files = UserDataScope::files($user)
                     ->whereIn('folder_id', $descendantIds)
                     ->count();
+                $folder->total_size = (int) UserDataScope::files($user)->whereIn('folder_id', $descendantIds)->sum('file_size');
+                $folder->is_favorite = $folder->isFavoriteFor($user->id);
+                // UI-REDESIGN END
                 return $folder;
             });
+
+        // UI-REDESIGN START: favorite folder workspace summary
+        $favoriteFolders = UserDataScope::folders($user)
+            ->whereHas('favorites', fn ($query) => $query->where('employee_id', $user->id))
+            ->withCount(['files', 'children'])
+            ->orderBy('name')
+            ->get();
+        // UI-REDESIGN END
 
         $totals = [
             'folders' => $folders->count(),
@@ -33,7 +49,7 @@ class DocumentController extends Controller
             ->limit(10)
             ->get();
 
-        return view('documents.index', compact('folders', 'totals', 'sidebarFolders'));
+        return view('documents.index', compact('folders', 'favoriteFolders', 'totals', 'sidebarFolders'));
     }
 
     public function show(Folder $folder)
@@ -53,11 +69,14 @@ class DocumentController extends Controller
             ->orderByDesc('created_at')
             ->get();
 
-        $stats = [
-            'sub_folders'  => $subFolders->count(),
-            'direct_files' => $files->count(),
-            'total_size'   => $this->formatBytes($files->sum('file_size')),
-        ];
+        // UI-REDESIGN START: recursive folder statistics in the workspace
+        $recursiveStats = $this->folderService->statistics($folder);
+        $stats = array_merge($recursiveStats, [
+            'sub_folders' => $recursiveStats['direct_subfolders'],
+            'total_size'  => $this->formatBytes($recursiveStats['total_size']),
+            'is_favorite' => $folder->isFavoriteFor($user->id),
+        ]);
+        // UI-REDESIGN END
 
         $breadcrumbs    = $this->buildBreadcrumbs($folder);
         $sidebarFolders = UserDataScope::rootFolders($user)->select('id', 'name', 'color')->limit(10)->get();
@@ -84,17 +103,15 @@ class DocumentController extends Controller
             ->groupBy('document_type')
             ->pluck('count', 'document_type');
 
+        $recursiveStats = $this->folderService->statistics($folder);
+        $typeBreakdown = $recursiveStats['file_types'];
         $stats = [
-            'total_files' => $files->total(),
-            'file_types'  => $typeBreakdown->count(),
-            'owners'      => 1,
-            'total_size'  => $this->formatBytes(
-                UserDataScope::files($user)->where('folder_id', $folder->id)->sum('file_size')
-            ),
-            'last_upload' => UserDataScope::files($user)
-                ->where('folder_id', $folder->id)
-                ->latest()
-                ->value('created_at'),
+            'total_files' => $recursiveStats['total_files'],
+            'file_types'  => $recursiveStats['file_types']->count(),
+            'owners'      => $recursiveStats['owners'],
+            'total_size'  => $this->formatBytes($recursiveStats['total_size']),
+            'last_upload' => $recursiveStats['last_upload'],
+            'is_favorite' => $folder->isFavoriteFor($user->id),
         ];
 
         $breadcrumbs    = $this->buildBreadcrumbs($folder);

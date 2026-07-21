@@ -7,6 +7,7 @@ use App\Models\File;
 use App\Models\Folder;
 use App\Services\CheckInOutService;
 use App\Services\FileUploadService;
+use App\Services\FileMetadataService;
 use App\Support\UserDataScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -16,7 +17,8 @@ class FileController extends Controller
 {
     public function __construct(
         private FileUploadService $uploadService,
-        private CheckInOutService $checkInOutService
+        private CheckInOutService $checkInOutService,
+        private FileMetadataService $metadataService
     ) {}
 
     public function create()
@@ -28,7 +30,7 @@ class FileController extends Controller
     {
         $this->authorize('view', $file);
 
-        $file->load(['folder.parent', 'uploadedBy', 'metadata', 'permissions.employee']);
+        $file->load(['folder.parent', 'uploadedBy', 'metadata', 'customFieldValues.definition', 'permissions.employee']);
         $file->setMeta('last_accessed_at', now()->toIso8601String());
 
         $breadcrumbs = [];
@@ -54,17 +56,21 @@ class FileController extends Controller
 
         $file->load(['folder', 'metadata', 'customFieldValues.definition']);
 
-        $customFields = \App\Models\CustomFieldDefinition::where('document_type', $file->document_type)
-            ->where('is_active', true)
-            ->orderBy('sort_order')
-            ->get();
+        // UI-REDESIGN START: complete metadata editor data
+        $metadataFields = FileMetadataService::FIELD_DEFINITIONS;
+        $metadataValues = $file->metadataMap();
+        $customFields = $this->metadataService->customFieldDefinitions($file->document_type);
+        $customFieldValues = $file->customFieldValues
+            ->filter(fn ($value) => $value->custom_field_definition_id)
+            ->pluck('display_value', 'custom_field_definition_id');
+        // UI-REDESIGN END
 
         $sidebarFolders = UserDataScope::rootFolders()
             ->select('id', 'name', 'color')
             ->limit(10)
             ->get();
 
-        return view('documents.edit', compact('file', 'customFields', 'sidebarFolders'));
+        return view('documents.edit', compact('file', 'customFields', 'customFieldValues', 'metadataFields', 'metadataValues', 'sidebarFolders'));
     }
 
     public function update(Request $request, File $file)
@@ -74,35 +80,16 @@ class FileController extends Controller
         $validated = $request->validate([
             'name'            => 'required|string|max:255',
             'document_type'   => 'nullable|string|max:100',
-            'description'     => 'nullable|string|max:2000',
-            'tags'            => 'nullable|string|max:500',
-            'effective_date'  => 'nullable|date',
-            'expiry_date'     => 'nullable|date',
-            'confidentiality' => 'nullable|in:public,internal,confidential',
-            'custom_fields'   => 'nullable|array',
-        ]);
+        ] + FileMetadataService::validationRules());
 
         $file->update([
             'name'          => $validated['name'],
             'document_type' => $validated['document_type'] ?? $file->document_type,
         ]);
 
-        $file->setMetaBatch(array_filter([
-            'description'     => $validated['description'] ?? null,
-            'tags'            => $validated['tags'] ?? null,
-            'effective_date'  => $validated['effective_date'] ?? null,
-            'expiry_date'     => $validated['expiry_date'] ?? null,
-            'confidentiality' => $validated['confidentiality'] ?? null,
-        ]));
-
-        if (!empty($validated['custom_fields'])) {
-            foreach ($validated['custom_fields'] as $defId => $value) {
-                $file->customFieldValues()->updateOrCreate(
-                    ['custom_field_definition_id' => $defId],
-                    ['value' => $value]
-                );
-            }
-        }
+        // UI-REDESIGN START: complete SRS metadata update workflow
+        $this->metadataService->sync($file, $validated);
+        // UI-REDESIGN END
 
         \App\Models\ActivityLog::record('edit_metadata', $file);
 

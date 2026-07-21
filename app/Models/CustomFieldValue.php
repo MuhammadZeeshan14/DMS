@@ -26,4 +26,11 @@ class CustomFieldValue extends Model
     {
         return $this->belongsTo(CustomFieldDefinition::class, 'custom_field_definition_id');
     }
+
+    // UI-REDESIGN START: custom metadata value display helper
+    public function getDisplayValueAttribute(): ?string
+    {
+        return $this->field_value ?? $this->value;
+    }
+    // UI-REDESIGN END
 }

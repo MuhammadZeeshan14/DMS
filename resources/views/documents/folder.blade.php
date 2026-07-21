@@ -5,18 +5,40 @@
 @section('content')
 
 {{-- UI-REDESIGN START: standardized folder heading --}}
-<x-ui.page-header :title="$folder->name" kicker="Folder" description="Review sub-folders, files, ownership, and document activity." icon="bi-folder-fill" />
+<x-ui.page-header :title="$folder->name" kicker="Folder" description="Review sub-folders, files, ownership, and document activity." icon="bi-folder-fill">
+    <x-slot:actions>
+        {{-- UI-REDESIGN START: folder workspace actions --}}
+        <button type="button" class="btn btn-outline folder-favorite-btn" aria-pressed="{{ $stats['is_favorite'] ? 'true' : 'false' }}"
+                onclick="toggleFolderFavorite({{ $folder->id }}, this)">
+            <i class="bi {{ $stats['is_favorite'] ? 'bi-star-fill text-warning' : 'bi-star' }}"></i>
+            <span>{{ $stats['is_favorite'] ? 'Favorited' : 'Favorite' }}</span>
+        </button>
+        @if(auth()->user()->hasPermission('manage_folders'))
+        <button type="button" class="btn btn-outline" onclick="openCopyFolderModal({{ $folder->id }}, @js($folder->name), {{ $folder->parent_id ?? 'null' }})">
+            <i class="bi bi-copy"></i> Copy
+        </button>
+        <a href="{{ route('folder.edit', $folder) }}" class="btn btn-outline"><i class="bi bi-gear"></i> Settings</a>
+        @endif
+        {{-- UI-REDESIGN END --}}
+    </x-slot:actions>
+</x-ui.page-header>
 {{-- UI-REDESIGN END --}}
 
 {{-- Stats bar --}}
 <div class="d-flex flex-wrap gap-3 mb-4">
-    <div class="dms-stat-pill"><i class="bi bi-folder2-open text-warning me-2"></i><strong>{{ $stats['sub_folders'] }}</strong> sub-folders</div>
-    <div class="dms-stat-pill"><i class="bi bi-file-earmark text-primary me-2"></i><strong>{{ $stats['direct_files'] }}</strong> files</div>
+    {{-- UI-REDESIGN START: recursive folder statistics display --}}
+    <div class="dms-stat-pill" title="{{ $stats['sub_folders'] }} direct"><i class="bi bi-folder2-open text-warning me-2"></i><strong>{{ $stats['total_subfolders'] }}</strong> sub-folders</div>
+    <div class="dms-stat-pill" title="{{ $stats['direct_files'] }} direct"><i class="bi bi-file-earmark text-primary me-2"></i><strong>{{ $stats['total_files'] }}</strong> files</div>
     <div class="dms-stat-pill"><i class="bi bi-hdd text-success me-2"></i>{{ $stats['total_size'] }}</div>
+    <div class="dms-stat-pill"><i class="bi bi-people text-info me-2"></i><strong>{{ $stats['owners'] }}</strong> owners</div>
+    {{-- UI-REDESIGN END --}}
     <div class="ms-auto">
+        {{-- UI-REDESIGN: permission-aware folder upload action --}}
+        @if(auth()->user()->hasPermission('upload_files'))
         <button class="btn btn-primary btn-sm" onclick="openUploadModal({{ $folder->id }})">
             <i class="bi bi-cloud-upload-fill me-1"></i>Upload Here
         </button>
+        @endif
     </div>
 </div>
 
@@ -49,9 +71,12 @@
     <i class="bi bi-cloud-upload display-4 text-muted mb-3 d-block"></i>
     <h5 class="fw-bold">No files yet</h5>
     <p class="text-muted">Be the first to upload a document to this folder.</p>
+    {{-- UI-REDESIGN: permission-aware empty-state upload action --}}
+    @if(auth()->user()->hasPermission('upload_files'))
     <button class="btn btn-primary" onclick="openUploadModal({{ $folder->id }})">
         <i class="bi bi-cloud-upload-fill me-2"></i>Upload File
     </button>
+    @endif
 </div>
 @else
 <div class="card border-0 shadow-sm">

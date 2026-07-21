@@ -7,16 +7,32 @@
 @section('content')
 
 {{-- UI-REDESIGN START: standardized sub-folder heading --}}
-<x-ui.page-header :title="$folder->name" kicker="Document workspace" description="Find, review, and manage the documents stored in this folder." icon="bi-folder2-open" />
+<x-ui.page-header :title="$folder->name" kicker="Document workspace" description="Find, review, and manage the documents stored in this folder." icon="bi-folder2-open">
+    <x-slot:actions>
+        {{-- UI-REDESIGN START: subfolder favorite and management actions --}}
+        <button type="button" class="btn btn-outline folder-favorite-btn" aria-pressed="{{ $stats['is_favorite'] ? 'true' : 'false' }}"
+                onclick="toggleFolderFavorite({{ $folder->id }}, this)">
+            <i class="bi {{ $stats['is_favorite'] ? 'bi-star-fill text-warning' : 'bi-star' }}"></i>
+            <span>{{ $stats['is_favorite'] ? 'Favorited' : 'Favorite' }}</span>
+        </button>
+        @if(auth()->user()->hasPermission('manage_folders'))
+            <button type="button" class="btn btn-outline" onclick="openCopyFolderModal({{ $folder->id }}, @js($folder->name), {{ $folder->parent_id ?? 'null' }})"><i class="bi bi-copy"></i> Copy</button>
+            <a href="{{ route('folder.edit', $folder) }}" class="btn btn-outline"><i class="bi bi-gear"></i> Settings</a>
+        @endif
+        {{-- UI-REDESIGN END --}}
+    </x-slot:actions>
+</x-ui.page-header>
 {{-- UI-REDESIGN END --}}
 
 {{-- Breadcrumb --}}
 <div class="breadcrumb" style="margin-bottom:14px">
     <a href="{{ route('dashboard') }}">Home</a>
-    @foreach($breadcrumbs as $label => $url)
+    {{-- UI-REDESIGN START: consistent structured breadcrumbs --}}
+    @foreach($breadcrumbs as $crumb)
         <span class="bc-sep">›</span>
-        <a href="{{ $url }}">{{ $label }}</a>
+        <a href="{{ $crumb['url'] }}">{{ $crumb['label'] }}</a>
     @endforeach
+    {{-- UI-REDESIGN END --}}
 </div>
 
 {{-- Stat cards --}}
@@ -41,9 +57,8 @@
         <div>
             <div class="stat-num">{{ $stats['owners'] }}</div>
             <div class="stat-label">Owners</div>
-            @if($stats['owners'] === 1)
-                <div class="stat-sub">{{ $files->first()?->uploadedBy?->name }}</div>
-            @endif
+            {{-- UI-REDESIGN: recursive owner statistic context --}}
+            <div class="stat-sub">Across this folder tree</div>
         </div>
     </div>
     <div class="stat-card">

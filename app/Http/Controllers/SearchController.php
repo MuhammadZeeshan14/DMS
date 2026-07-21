@@ -46,9 +46,11 @@ class SearchController extends Controller
     {
         $results = null;
 
-        if ($request->hasAny(['file_name', 'file_id', 'owner', 'file_type', 'folder_id',
-            'date_from', 'date_to', 'min_size', 'max_size', 'keywords',
-            'include_ocr', 'confidentiality'])) {
+        // UI-REDESIGN START: complete metadata-aware advanced search inputs
+        if ($request->hasAny(['q', 'file_name', 'file_id', 'owner', 'file_type', 'folder_id',
+            'date_from', 'date_to', 'min_size', 'max_size', 'keywords', 'category',
+            'department', 'classification', 'status', 'include_ocr', 'confidentiality'])) {
+        // UI-REDESIGN END
             $results = $this->runSearch($request, advanced: true);
 
             SearchHistory::create([
@@ -175,7 +177,7 @@ class SearchController extends Controller
         $isAdmin  = UserDataScope::isAdmin($employee);
 
         $query = UserDataScope::files($employee)
-            ->with(['uploadedBy', 'folder'])
+            ->with(['uploadedBy', 'folder', 'metadata'])
             ->latestVersions();
 
         if ($request->filled('file_name') || $request->filled('q')) {
@@ -183,8 +185,10 @@ class SearchController extends Controller
             $query->where(function ($q) use ($term) {
                 $q->where('name', 'LIKE', "%{$term}%")
                   ->orWhereHas('metadata', fn ($m) =>
-                      $m->whereIn('meta_key', ['description', 'tags', 'ocr_text', 'file_id'])
+                      // UI-REDESIGN START: search across complete SRS metadata fields
+                      $m->whereIn('meta_key', array_merge(\App\Models\File::SRS_METADATA_KEYS, ['ocr_text', 'original_filename']))
                         ->where('meta_value', 'LIKE', "%{$term}%")
+                      // UI-REDESIGN END
                   );
             });
         }
@@ -232,7 +236,8 @@ class SearchController extends Controller
                 $kw = $request->keywords;
                 $query->where(function ($q) use ($kw, $request) {
                     $q->whereHas('metadata', fn ($m) =>
-                        $m->whereIn('meta_key', ['description', 'tags'])
+                        // UI-REDESIGN: keywords search includes all descriptive SRS metadata
+                        $m->whereIn('meta_key', ['description', 'tags', 'keywords', 'subject', 'remarks'])
                           ->where('meta_value', 'LIKE', "%{$kw}%")
                     );
                     if ($request->include_ocr) {
@@ -255,6 +260,17 @@ class SearchController extends Controller
                     $m->where('meta_key', 'confidentiality')->where('meta_value', $request->confidentiality)
                 );
             }
+
+            // UI-REDESIGN START: structured SRS metadata filters
+            foreach (['category', 'department', 'classification', 'status'] as $metadataKey) {
+                if ($request->filled($metadataKey)) {
+                    $query->whereHas('metadata', fn ($m) =>
+                        $m->where('meta_key', $metadataKey)
+                          ->where('meta_value', 'LIKE', "%{$request->get($metadataKey)}%")
+                    );
+                }
+            }
+            // UI-REDESIGN END
         }
 
         return $query->orderByDesc('created_at')->paginate(20)->withQueryString();

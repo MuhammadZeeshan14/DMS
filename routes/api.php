@@ -112,12 +112,24 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
     // Folders
     Route::get('/folders/tree',    [FolderController::class,'tree']);
     Route::get('/folders',         [FolderController::class,'index']);
+    // UI-REDESIGN START: complete folder management endpoints
+    Route::get('/folders/favorites', [FolderController::class,'favorites']);
+    Route::post('/folders/{folder}/favorite', [FolderController::class,'favorite']);
+    Route::delete('/folders/{folder}/favorite', [FolderController::class,'unfavorite']);
+    Route::get('/folders/{folder}/statistics', [FolderController::class,'statistics']);
+    // UI-REDESIGN END
     Route::get('/folders/{folder}',[FolderController::class,'show']);
     Route::middleware('permission:manage_folders')->group(function () {
         Route::post('/folders',                    [FolderController::class,'store']);
         Route::put('/folders/{folder}',            [FolderController::class,'update']);
         Route::patch('/folders/{folder}/move',     [FolderController::class,'move']);
+        // UI-REDESIGN: recursive folder copy route
+        Route::post('/folders/{folder}/copy',      [FolderController::class,'copy']);
         Route::delete('/folders/{folder}',         [FolderController::class,'destroy']);
+    });
+    Route::middleware('permission:manage_permissions')->group(function () {
+        // UI-REDESIGN: explicit folder permission route
+        Route::put('/folders/{folder}/permissions', [FolderController::class,'updatePermissions']);
     });
 
     // Form 3 — Document Upload

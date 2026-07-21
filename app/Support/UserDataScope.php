@@ -24,7 +24,13 @@ class UserDataScope
         $query = File::query()->where('is_deleted', false);
 
         if (!static::isAdmin($user)) {
-            $query->where('uploaded_by', $user->id);
+            // UI-REDESIGN START: visible folders expose their contained documents
+            $visibleFolderIds = static::folders($user)->select('folders.id');
+            $query->where(function ($files) use ($user, $visibleFolderIds) {
+                $files->where('uploaded_by', $user->id)
+                    ->orWhereIn('folder_id', $visibleFolderIds);
+            });
+            // UI-REDESIGN END
         }
 
         return $query;
@@ -54,7 +60,10 @@ class UserDataScope
         $orgId     = $user->subDepartment?->department?->office?->company?->organization_id;
 
         return $query->where(function ($q) use ($user, $deptId, $companyId, $orgId) {
-            $q->where('created_by', $user->id);
+            // UI-REDESIGN START: include explicit folder access grants
+            $q->where('created_by', $user->id)
+                ->orWhereHas('permissions', fn ($permission) => $permission->where('employee_id', $user->id));
+            // UI-REDESIGN END
 
             if ($orgId) {
                 $q->orWhere(function ($q2) use ($orgId) {
@@ -130,6 +139,16 @@ class UserDataScope
             return true;
         }
 
+        // UI-REDESIGN START: explicit permissions inherit through the ancestor chain
+        $current = $folder;
+        while ($current) {
+            if ($current->employeeCanAccess($user->id)) {
+                return true;
+            }
+            $current = $current->parent_id ? $current->parent : null;
+        }
+        // UI-REDESIGN END
+
         $user->loadMissing('subDepartment.department.office.company');
         $folder->loadMissing('createdBy.subDepartment.department.office.company');
 
@@ -154,12 +173,31 @@ class UserDataScope
         };
     }
 
-    public static function canAccessFile(Employee $user, File $file): bool
+    public static function canAccessFile(Employee $user, File $file, string $level = 'view'): bool
     {
         if ($file->is_deleted) {
             return false;
         }
 
-        return static::isAdmin($user) || (int) $file->uploaded_by === (int) $user->id;
+        if (static::isAdmin($user) || (int) $file->uploaded_by === (int) $user->id) {
+            return true;
+        }
+
+        if ($file->employeeCanAccess($user->id, $level)) {
+            return true;
+        }
+
+        $folder = $file->folder;
+        if (!$folder || !static::canAccessFolder($user, $folder)) {
+            return false;
+        }
+
+        // UI-REDESIGN START: folder permission levels govern contained file actions
+        return match ($level) {
+            'edit' => (int) $folder->created_by === (int) $user->id || $folder->employeeCanAccess($user->id, 'edit'),
+            'admin' => (int) $folder->created_by === (int) $user->id || $folder->employeeCanAccess($user->id, 'admin'),
+            default => true,
+        };
+        // UI-REDESIGN END
     }
 }

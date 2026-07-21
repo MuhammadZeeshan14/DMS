@@ -50,10 +50,71 @@
                     </select>
                     <p class="text-muted small mt-1 mb-0" id="folder-vis-hint">{{ $visHints[$folder->visibility_scope] ?? '' }}</p>
                 </div>
-                <button type="submit" class="btn btn-primary">Save changes</button>
+                {{-- UI-REDESIGN START: hierarchy-safe folder destination editor --}}
+                <div class="mb-3">
+                    <label class="form-label fw-semibold small" for="folder-parent">Parent folder</label>
+                    <select class="form-select" id="folder-parent">
+                        <option value="">Root level</option>
+                        @foreach($moveTargets as $target)
+                            <option value="{{ $target->id }}" {{ (int) $folder->parent_id === (int) $target->id ? 'selected' : '' }}>
+                                {{ $target->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                    <p class="text-muted small mt-1 mb-0">The current folder and its descendants are excluded to prevent hierarchy loops.</p>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="submit" class="btn btn-primary">Save changes</button>
+                    <button type="button" class="btn btn-outline" onclick="openCopyFolderModal({{ $folder->id }}, @js($folder->name), {{ $folder->parent_id ?? 'null' }})">
+                        <i class="bi bi-copy me-1"></i>Copy folder
+                    </button>
+                </div>
+                {{-- UI-REDESIGN END --}}
             </form>
         </div>
     </div>
+
+    @can('share', $folder)
+    {{-- UI-REDESIGN START: explicit folder access editor --}}
+    <div class="card border-0 shadow-sm mt-4">
+        <div class="card-body p-4">
+            <div class="d-flex align-items-start justify-content-between gap-3 mb-3">
+                <div>
+                    <h5 class="mb-1">Folder access</h5>
+                    <p class="text-muted small mb-0">Access applies to this folder and its existing subfolders.</p>
+                </div>
+                <i class="bi bi-people fs-4 text-primary"></i>
+            </div>
+            <form id="folder-access-form" onsubmit="return submitFolderAccess(event)">
+                <div class="folder-access-list">
+                    @forelse($sharingCandidates as $candidate)
+                        @php($grant = $folder->permissions->firstWhere('employee_id', $candidate->id))
+                        <div class="folder-access-row">
+                            <label class="d-flex align-items-center gap-2 mb-0">
+                                <input class="form-check-input folder-access-check" type="checkbox" value="{{ $candidate->id }}" {{ $grant ? 'checked' : '' }}>
+                                <span>
+                                    <strong>{{ $candidate->name }}</strong>
+                                    <small class="d-block text-muted">{{ $candidate->employee_code }}</small>
+                                </span>
+                            </label>
+                            <select class="form-select form-select-sm folder-access-level" aria-label="Access level for {{ $candidate->name }}">
+                                <option value="view" {{ $grant?->permission === 'view' ? 'selected' : '' }}>View</option>
+                                <option value="edit" {{ $grant?->permission === 'edit' ? 'selected' : '' }}>Edit</option>
+                                <option value="admin" {{ $grant?->permission === 'admin' ? 'selected' : '' }}>Admin</option>
+                            </select>
+                        </div>
+                    @empty
+                        <p class="text-muted small mb-0">No eligible employees are available in your access scope.</p>
+                    @endforelse
+                </div>
+                @if($sharingCandidates->isNotEmpty())
+                    <button type="submit" class="btn btn-primary btn-sm mt-3">Save folder access</button>
+                @endif
+            </form>
+        </div>
+    </div>
+    {{-- UI-REDESIGN END --}}
+    @endcan
 </div>
 @endsection
 
@@ -72,6 +133,11 @@ async function submitFolderEdit(e) {
     if (vis) body.visibility_scope = vis.value;
     try {
         await api('PUT', '/folders/{{ $folder->id }}', body);
+        const parentId = document.getElementById('folder-parent')?.value || null;
+        const originalParentId = @json($folder->parent_id ? (string) $folder->parent_id : null);
+        if (parentId !== originalParentId) {
+            await api('PATCH', '/folders/{{ $folder->id }}/move', { parent_id: parentId });
+        }
         toast('Folder updated.');
         window.location.href = '{{ route('folder.show', $folder) }}';
     } catch (err) {
@@ -79,5 +145,24 @@ async function submitFolderEdit(e) {
     }
     return false;
 }
+
+// UI-REDESIGN START: explicit folder access submission
+async function submitFolderAccess(e) {
+    e.preventDefault();
+    const permissions = [...document.querySelectorAll('.folder-access-row')]
+        .filter(row => row.querySelector('.folder-access-check')?.checked)
+        .map(row => ({
+            employee_id: Number(row.querySelector('.folder-access-check').value),
+            permission: row.querySelector('.folder-access-level').value,
+        }));
+    try {
+        await api('PUT', '/folders/{{ $folder->id }}/permissions', { permissions });
+        toast('Folder access updated.');
+    } catch (err) {
+        toast(err.message || 'Could not update folder access.', 'error');
+    }
+    return false;
+}
+// UI-REDESIGN END
 </script>
 @endpush

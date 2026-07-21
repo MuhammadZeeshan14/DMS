@@ -24,6 +24,31 @@
     </div>
 </div>
 
+{{-- UI-REDESIGN START: favorite folder quick access --}}
+@if(($favoriteFolders ?? collect())->isNotEmpty())
+<section class="mb-4" aria-labelledby="favorite-folders-title">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <h6 class="fw-bold mb-0" id="favorite-folders-title"><i class="bi bi-star-fill text-warning me-2"></i>Favorite Folders</h6>
+        <span class="text-muted small">{{ $favoriteFolders->count() }} pinned</span>
+    </div>
+    <div class="row g-3">
+        @foreach($favoriteFolders as $favorite)
+        <div class="col-sm-6 col-lg-4 col-xl-3" data-favorite-folder-card="{{ $favorite->id }}">
+            <a href="{{ route('folder.show', $favorite) }}" class="dms-folder-card text-decoration-none d-flex align-items-center gap-3">
+                <div class="folder-card-icon"><i class="bi bi-folder-fill"></i></div>
+                <div class="overflow-hidden flex-grow-1">
+                    <div class="folder-card-name">{{ $favorite->name }}</div>
+                    <div class="folder-card-meta">{{ $favorite->files_count }} files · {{ $favorite->children_count }} subfolders</div>
+                </div>
+                <i class="bi bi-star-fill text-warning" aria-hidden="true"></i>
+            </a>
+        </div>
+        @endforeach
+    </div>
+</section>
+@endif
+{{-- UI-REDESIGN END --}}
+
 {{-- Folder list --}}
 <div class="d-flex align-items-center justify-content-between mb-3">
     <h6 class="fw-bold mb-0"><i class="bi bi-folder2-open text-warning me-2"></i>All Folders</h6>
@@ -39,9 +64,12 @@
     <i class="bi bi-folder2-open display-4 text-muted mb-3 d-block"></i>
     <h5 class="fw-bold">No folders yet</h5>
     <p class="text-muted">Create your first folder to start organising documents.</p>
+    {{-- UI-REDESIGN: permission-aware empty folder action --}}
+    @if(auth()->user()->hasPermission('manage_folders'))
     <a href="{{ route('folder.create') }}" class="btn btn-primary">
         <i class="bi bi-folder-plus me-2"></i>Create First Folder
     </a>
+    @endif
 </div>
 @else
 <div class="card border-0 shadow-sm">
@@ -55,6 +83,10 @@
                     <th>Folder Name</th>
                     <th>Sub-folders</th>
                     <th>Files</th>
+                    {{-- UI-REDESIGN START: folder size and sharing summary columns --}}
+                    <th>Size</th>
+                    <th>Access</th>
+                    {{-- UI-REDESIGN END --}}
                     <th>Created</th>
                     <th class="text-end pe-3">Actions</th>
                 </tr>
@@ -75,9 +107,23 @@
                     </td>
                     <td><span class="text-muted small">{{ $folder->sub_folder_count }} sub-folder{{ $folder->sub_folder_count != 1 ? 's':'' }}</span></td>
                     <td><span class="text-muted small"><i class="bi bi-file me-1"></i>{{ $folder->total_files }}</span></td>
+                    @php
+                        $folderBytes = (int) $folder->total_size;
+                        $folderSize = $folderBytes < 1024 ? $folderBytes.' B'
+                            : ($folderBytes < 1048576 ? round($folderBytes / 1024, 1).' KB'
+                            : ($folderBytes < 1073741824 ? round($folderBytes / 1048576, 1).' MB' : round($folderBytes / 1073741824, 2).' GB'));
+                    @endphp
+                    <td class="text-muted small">{{ $folderSize }}</td>
+                    <td><span class="badge bg-secondary bg-opacity-10 text-secondary">{{ str_replace('_', ' ', $folder->visibility_scope) }}</span></td>
                     <td class="text-muted small">{{ $folder->created_at->format('d M Y') }}</td>
                     <td class="text-end pe-3">
                         <div class="d-flex gap-1 justify-content-end">
+                            {{-- UI-REDESIGN START: folder favorite and copy actions --}}
+                            <button type="button" class="btn btn-sm btn-outline-secondary folder-favorite-btn" title="{{ $folder->is_favorite ? 'Remove from favorites' : 'Add to favorites' }}"
+                                    aria-pressed="{{ $folder->is_favorite ? 'true' : 'false' }}"
+                                    onclick="toggleFolderFavorite({{ $folder->id }}, this)">
+                                <i class="bi {{ $folder->is_favorite ? 'bi-star-fill text-warning' : 'bi-star' }}"></i>
+                            </button>
                             <a href="{{ route('folder.show', $folder->id) }}" class="btn btn-sm btn-outline-primary" title="Open">
                                 <i class="bi bi-folder2-open"></i>
                             </a>
@@ -88,6 +134,10 @@
                             </button>
                             @endif
                             @if(auth()->user()->hasPermission('manage_folders'))
+                            <button type="button" class="btn btn-sm btn-outline-secondary" title="Copy"
+                                    onclick="openCopyFolderModal({{ $folder->id }}, @js($folder->name), {{ $folder->parent_id ?? 'null' }})">
+                                <i class="bi bi-copy"></i>
+                            </button>
                             <a href="{{ route('folder.edit', $folder->id) }}" class="btn btn-sm btn-outline-warning" title="Rename">
                                 <i class="bi bi-pencil"></i>
                             </a>
@@ -99,6 +149,7 @@
                                 </button>
                             </form>
                             @endif
+                            {{-- UI-REDESIGN END --}}
                         </div>
                     </td>
                 </tr>

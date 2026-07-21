@@ -23,16 +23,42 @@ class FolderPolicy
 
     public function update(Employee $e, Folder $f): bool
     {
-        return $e->hasPermission('manage_folders') && UserDataScope::canAccessFolder($e, $f);
+        if (!$e->hasPermission('manage_folders') || !UserDataScope::canAccessFolder($e, $f)) {
+            return false;
+        }
+
+        return $e->isAdmin() || (int) $f->created_by === (int) $e->id || $f->employeeCanAccess($e->id, 'edit');
     }
 
     public function delete(Employee $e, Folder $f): bool
     {
-        return $e->hasPermission('manage_folders') && UserDataScope::canAccessFolder($e, $f);
+        if (!$e->hasPermission('manage_folders') || !UserDataScope::canAccessFolder($e, $f)) {
+            return false;
+        }
+
+        return $e->isAdmin() || (int) $f->created_by === (int) $e->id || $f->employeeCanAccess($e->id, 'admin');
     }
 
     public function move(Employee $e, Folder $f): bool
     {
         return $this->update($e, $f);
     }
+
+    // UI-REDESIGN START: folder copy, sharing, and favorite abilities
+    public function copy(Employee $e, Folder $f): bool
+    {
+        return $e->hasPermission('manage_folders') && $this->view($e, $f);
+    }
+
+    public function share(Employee $e, Folder $f): bool
+    {
+        return $e->hasPermission('manage_permissions')
+            && ($e->isAdmin() || (int) $f->created_by === (int) $e->id || $f->employeeCanAccess($e->id, 'admin'));
+    }
+
+    public function favorite(Employee $e, Folder $f): bool
+    {
+        return $this->view($e, $f);
+    }
+    // UI-REDESIGN END
 }

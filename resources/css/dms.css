@@ -1695,6 +1695,214 @@ html[data-theme="dark"] .border-bottom { border-color: var(--border) !important;
 }
 /* UI-REDESIGN END */
 
+/* UI-REDESIGN START: complete metadata management screens */
+.metadata-edit-grid,
+.metadata-preview-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+    gap: 18px;
+    align-items: start;
+}
+
+.metadata-editor-card,
+.metadata-summary-card,
+.metadata-status-card,
+.metadata-panel,
+.metadata-search-card,
+.metadata-help-panel {
+    padding: 20px;
+}
+
+.metadata-card-header {
+    display: flex;
+    justify-content: space-between;
+    gap: 14px;
+    align-items: flex-start;
+    padding-bottom: 16px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+}
+
+.metadata-card-header h2 {
+    margin: 0 0 4px;
+    color: var(--text-strong);
+    font-size: 18px;
+    font-weight: 750;
+}
+
+.metadata-card-header p,
+.metadata-help-panel p {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.metadata-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 16px;
+}
+
+.metadata-span-2 {
+    grid-column: 1 / -1;
+}
+
+.metadata-section-label {
+    margin: 18px 0 10px;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.metadata-form-actions,
+.metadata-action-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 20px;
+}
+
+.metadata-help-panel {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-sm);
+}
+
+.metadata-help-list {
+    display: grid;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.metadata-help-list span {
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text-body);
+    background: var(--surface-subtle);
+    font-size: 12.5px;
+}
+
+.metadata-preview-grid {
+    grid-template-columns: minmax(0, 1.25fr) minmax(260px, .75fr);
+}
+
+.metadata-summary-card,
+.metadata-panel {
+    grid-column: span 1;
+}
+
+.metadata-description {
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text-body);
+    background: var(--surface-subtle);
+    line-height: 1.6;
+}
+
+.metadata-definition-list {
+    display: grid;
+    gap: 0;
+    margin: 0;
+}
+
+.metadata-definition-list div {
+    display: grid;
+    grid-template-columns: minmax(130px, .38fr) minmax(0, 1fr);
+    gap: 14px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.metadata-definition-list div:last-child {
+    border-bottom: 0;
+}
+
+.metadata-definition-list dt {
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 650;
+}
+
+.metadata-definition-list dd {
+    margin: 0;
+    color: var(--text-strong);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.metadata-empty-value {
+    color: var(--text-soft);
+}
+
+.metadata-search-card {
+    margin-bottom: 20px;
+}
+
+.metadata-checkbox-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-body);
+    font-size: 13px;
+}
+
+@media (max-width: 991.98px) {
+    .metadata-edit-grid,
+    .metadata-preview-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .metadata-form-grid,
+    .metadata-definition-list div {
+        grid-template-columns: 1fr;
+    }
+}
+/* UI-REDESIGN END */
+
+/* UI-REDESIGN START: complete folder management controls */
+.folder-access-list {
+    display: grid;
+    gap: .625rem;
+    max-height: 22rem;
+    overflow-y: auto;
+}
+
+.folder-access-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 8rem;
+    align-items: center;
+    gap: 1rem;
+    padding: .75rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md, .5rem);
+    background: var(--surface-muted);
+}
+
+.folder-access-row:has(.folder-access-check:checked) {
+    border-color: var(--primary-300, #a5b4fc);
+    background: var(--primary-soft, #eef2ff);
+}
+
+[data-theme="dark"] .folder-access-row:has(.folder-access-check:checked) {
+    background: rgba(99, 102, 241, .12);
+}
+
+@media (max-width: 575.98px) {
+    .folder-access-row {
+        grid-template-columns: 1fr;
+    }
+}
+/* UI-REDESIGN END */
+
 /* UI-REDESIGN START: legacy view contract bridge for consistent whole-app theming */
 .dms-stat-card, .dms-folder-card, .dms-empty-state, .folder-list-card,
 .table-wrap, .log-table-wrap, .matrix-wrap, .all-perms-table-wrap,
