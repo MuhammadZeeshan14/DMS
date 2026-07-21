@@ -32,7 +32,7 @@ class FileController extends Controller
     {
         $this->authorize('view', $file);
 
-        $file->load(['folder.parent', 'uploadedBy', 'metadata', 'customFieldValues.definition', 'permissions.employee', 'approvals.requester', 'approvals.assignee', 'approvals.decisionMaker']);
+        $file->load(['folder.parent', 'uploadedBy', 'metadata', 'customFieldValues.definition', 'permissions.employee', 'approvals.requester', 'approvals.assignee', 'approvals.decisionMaker', 'comments.employee']);
         $file->setMeta('last_accessed_at', now()->toIso8601String());
 
         $breadcrumbs = [];
@@ -58,6 +58,24 @@ class FileController extends Controller
 
         return view('documents.preview', compact('file', 'breadcrumbs', 'sidebarFolders', 'approvalReviewers'));
     }
+
+    // UI-REDESIGN START: inline document viewer stream
+    public function previewStream(File $file)
+    {
+        $this->authorize('view', $file);
+
+        if ($file->virus_scan_status === 'infected') {
+            abort(403, 'File is not available.');
+        }
+
+        $disk = config('filesystems.default', 'local');
+        abort_unless(\Storage::disk($disk)->exists($file->file_path), 404);
+
+        return \Storage::disk($disk)->response($file->file_path, $file->name, [
+            'Content-Disposition' => 'inline; filename="' . addslashes($file->name) . '"',
+        ]);
+    }
+    // UI-REDESIGN END
 
     public function edit(File $file)
     {

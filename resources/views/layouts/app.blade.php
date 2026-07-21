@@ -100,6 +100,13 @@
         <span class="sidebar-badge d-none" id="notification-sidebar-badge">0</span>
     </a>
     {{-- UI-REDESIGN END --}}
+    {{-- UI-REDESIGN START: help center navigation --}}
+    <a href="{{ route('help.index') }}"
+       class="sidebar-item {{ request()->routeIs('help.*') ? 'active' : '' }}"
+       data-label="Help Center">
+        <i class="bi bi-question-circle-fill icon"></i><span>Help Center</span>
+    </a>
+    {{-- UI-REDESIGN END --}}
     {{-- UI-REDESIGN START: document approval inbox navigation --}}
     @if($user->hasPermission('approve_files') || $isAdmin)
     <a href="{{ route('workflow.inbox') }}"

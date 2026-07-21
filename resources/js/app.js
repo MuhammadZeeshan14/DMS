@@ -41,3 +41,44 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 // UI-REDESIGN END
+
+// UI-REDESIGN START: document viewer toolbar controls
+document.addEventListener('DOMContentLoaded', () => {
+    const frame = document.getElementById('document-viewer-frame');
+    const media = document.getElementById('document-preview-media');
+    if (!frame || !media) return;
+
+    let zoom = 1;
+    let rotation = 0;
+    const applyViewerTransform = () => {
+        media.style.transform = `scale(${zoom}) rotate(${rotation}deg)`;
+        media.style.transformOrigin = 'center top';
+    };
+
+    document.querySelectorAll('[data-viewer-action]').forEach((button) => {
+        button.addEventListener('click', () => {
+            const action = button.dataset.viewerAction;
+            if (action === 'zoom-in') {
+                zoom = Math.min(2, zoom + 0.1);
+                applyViewerTransform();
+            }
+            if (action === 'zoom-out') {
+                zoom = Math.max(0.5, zoom - 0.1);
+                applyViewerTransform();
+            }
+            if (action === 'rotate') {
+                rotation = (rotation + 90) % 360;
+                applyViewerTransform();
+            }
+            if (action === 'print') {
+                const printWindow = window.open(frame.dataset.viewerUrl, '_blank');
+                printWindow?.addEventListener('load', () => printWindow.print());
+            }
+            if (action === 'page' && frame.dataset.viewerKind === 'pdf') {
+                const page = Math.max(1, Number(document.getElementById('viewer-page-number')?.value || 1));
+                media.setAttribute('src', `${frame.dataset.viewerUrl}#page=${page}`);
+            }
+        });
+    });
+});
+// UI-REDESIGN END

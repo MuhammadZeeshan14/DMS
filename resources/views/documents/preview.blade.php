@@ -38,10 +38,112 @@
     $canSubmitApproval = auth()->user()->can('submitApproval', $file);
     $canApproveDocument = $pendingApproval && auth()->user()->can('approve', $file);
     $isArchived = $metadataValues->get('status') === 'archived';
+    // UI-REDESIGN START: document viewer tools state
+    $isPdf = str_contains(strtolower($file->file_type ?? ''), 'pdf') || str_ends_with(strtolower($file->name), '.pdf');
+    $isImage = str_starts_with(strtolower($file->file_type ?? ''), 'image/');
+    $viewerUrl = route('files.preview-stream', $file->id);
+    $comments = $file->comments->sortByDesc('created_at');
+    // UI-REDESIGN END
     // UI-REDESIGN END
 @endphp
 
 <div class="metadata-preview-grid">
+    {{-- UI-REDESIGN START: document viewer tools and comments --}}
+    <section class="card metadata-panel document-viewer-panel">
+        <div class="metadata-card-header">
+            <div>
+                <h2>Document viewer</h2>
+                <p>Preview, print, rotate, zoom, jump pages, and add review notes without leaving this document.</p>
+            </div>
+            <div class="document-viewer-toolbar" aria-label="Document viewer tools">
+                <button type="button" class="btn btn-outline btn-sm" data-viewer-action="zoom-out" aria-label="Zoom out"><i class="bi bi-zoom-out"></i></button>
+                <button type="button" class="btn btn-outline btn-sm" data-viewer-action="zoom-in" aria-label="Zoom in"><i class="bi bi-zoom-in"></i></button>
+                <button type="button" class="btn btn-outline btn-sm" data-viewer-action="rotate" aria-label="Rotate preview"><i class="bi bi-arrow-clockwise"></i></button>
+                <button type="button" class="btn btn-outline btn-sm" data-viewer-action="print" aria-label="Print document"><i class="bi bi-printer"></i></button>
+            </div>
+        </div>
+        @if($isPdf)
+            <div class="document-page-jump">
+                <label class="form-label small mb-0" for="viewer-page-number">Page</label>
+                <input class="form-control form-control-sm" id="viewer-page-number" type="number" min="1" value="1">
+                <button class="btn btn-outline btn-sm" type="button" data-viewer-action="page">Go</button>
+            </div>
+        @endif
+        <div class="document-viewer-frame" id="document-viewer-frame" data-viewer-url="{{ $viewerUrl }}" data-viewer-kind="{{ $isImage ? 'image' : ($isPdf ? 'pdf' : 'file') }}">
+            @if($isImage)
+                <img id="document-preview-media" src="{{ $viewerUrl }}" alt="Preview of {{ $file->name }}">
+            @elseif($isPdf)
+                <iframe id="document-preview-media" src="{{ $viewerUrl }}#page=1" title="Preview of {{ $file->name }}"></iframe>
+            @else
+                <div class="document-preview-fallback">
+                    <i class="bi bi-file-earmark-arrow-down"></i>
+                    <h3>Preview is not available for this file type</h3>
+                    <p>Download the document to open it in its native application.</p>
+                    <a href="{{ route('files.download', $file->id) }}" class="btn btn-primary btn-sm"><i class="bi bi-download me-1"></i>Download</a>
+                </div>
+            @endif
+        </div>
+    </section>
+
+    <aside class="card metadata-panel document-comments-panel">
+        <div class="metadata-card-header">
+            <div>
+                <h2>Comments & highlights</h2>
+                <p>{{ $comments->count() }} note{{ $comments->count() === 1 ? '' : 's' }} on this document.</p>
+            </div>
+            <span class="badge badge-blue">Review notes</span>
+        </div>
+        <form class="document-comment-form" action="{{ route('files.comments.store', $file->id) }}" method="POST">
+            @csrf
+            <div class="row g-2">
+                <div class="col-sm-5">
+                    <label class="form-label small" for="comment-type">Type</label>
+                    <select class="form-select form-select-sm" id="comment-type" name="type">
+                        <option value="comment">Comment</option>
+                        <option value="highlight">Highlight</option>
+                    </select>
+                </div>
+                <div class="col-sm-3">
+                    <label class="form-label small" for="comment-page">Page</label>
+                    <input class="form-control form-control-sm" id="comment-page" name="page_number" type="number" min="1">
+                </div>
+                <div class="col-12">
+                    <label class="form-label small" for="comment-selected-text">Highlighted text</label>
+                    <input class="form-control form-control-sm" id="comment-selected-text" name="selected_text" maxlength="1000" placeholder="Optional quote or selected text">
+                </div>
+                <div class="col-12">
+                    <label class="form-label small" for="comment-body">Note</label>
+                    <textarea class="form-control" id="comment-body" name="body" rows="3" required maxlength="2000" placeholder="Add a review note, instruction, or highlight reason"></textarea>
+                </div>
+            </div>
+            <button class="btn btn-primary btn-sm mt-2" type="submit"><i class="bi bi-chat-left-text me-1"></i>Add note</button>
+        </form>
+        <div class="document-comment-list">
+            @forelse($comments as $comment)
+                <article class="document-comment-item {{ $comment->type === 'highlight' ? 'is-highlight' : '' }}">
+                    <div>
+                        <strong>{{ $comment->employee?->name ?? 'Unknown user' }}</strong>
+                        <span>{{ ucfirst($comment->type) }}{{ $comment->page_number ? ' · page '.$comment->page_number : '' }} · {{ $comment->created_at?->diffForHumans() }}</span>
+                    </div>
+                    @if($comment->selected_text)
+                        <blockquote>{{ $comment->selected_text }}</blockquote>
+                    @endif
+                    <p>{{ $comment->body }}</p>
+                    @if($comment->employee_id === auth()->id() || auth()->user()->isAdmin())
+                        <form action="{{ route('files.comments.destroy', $comment->id) }}" method="POST">
+                            @csrf
+                            @method('DELETE')
+                            <button class="btn btn-outline-danger btn-sm" type="submit" onclick="return confirm('Remove this comment?')">Remove</button>
+                        </form>
+                    @endif
+                </article>
+            @empty
+                <x-ui.empty-state icon="bi-chat-left-text" title="No comments yet" message="Add a comment or highlight to capture review context." />
+            @endforelse
+        </div>
+    </aside>
+    {{-- UI-REDESIGN END --}}
+
     <section class="card metadata-summary-card">
         <div class="metadata-card-header">
             <div>

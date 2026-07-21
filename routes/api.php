@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\Api\{ArchiveController, AuthController, BackupController, CategoryController, FileController, FolderController, OrganizationController, EmployeeController, NotificationController, ReportController, SearchController};
+use App\Http\Controllers\Api\{ArchiveController, AuthController, BackupController, CategoryController, DocumentCommentController, FileController, FolderController, HelpController, OrganizationController, EmployeeController, NotificationController, ReportController, SearchController};
 use App\Support\UserDataScope;
 use Illuminate\Support\Facades\Route;
 
@@ -32,6 +32,8 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
 
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::get('/auth/me',      [AuthController::class, 'me']);
+    // UI-REDESIGN: help center api endpoint
+    Route::get('/help', [HelpController::class, 'index']);
 
     // Cascading dropdowns (used by all dynamic forms)
     Route::prefix('dropdowns')->group(function () {
@@ -172,6 +174,11 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
     Route::get('/files',                         [FileController::class,'index']);
     // UI-REDESIGN: document approval inbox endpoint
     Route::get('/workflows/approvals',           [FileController::class,'approvalInbox']);
+    // UI-REDESIGN START: document viewer comments api endpoints
+    Route::get('/files/{file}/comments',         [DocumentCommentController::class, 'index']);
+    Route::post('/files/{file}/comments',        [DocumentCommentController::class, 'store']);
+    Route::delete('/comments/{comment}',         [DocumentCommentController::class, 'destroy']);
+    // UI-REDESIGN END
     Route::get('/files/{file}',                  [FileController::class,'show']);
     Route::get('/files/{file}/download',         [FileController::class,'download']);
     Route::get('/files/{file}/versions',         [FileController::class,'versions']);

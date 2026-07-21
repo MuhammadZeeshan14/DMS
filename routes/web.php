@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Auth;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentController;
+use App\Http\Controllers\DocumentCommentController;
 use App\Http\Controllers\FileController;
 use App\Http\Controllers\Api\FolderController;
 use App\Http\Controllers\SearchController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\ArchiveController;
 use App\Http\Controllers\BackupController;
 use App\Http\Controllers\CategoryController;
+use App\Http\Controllers\HelpController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\RegisterController;
 use App\Http\Controllers\ReportController;
@@ -100,6 +102,10 @@ Route::middleware(['auth:sanctum'])->group(function () {
     // Dashboard
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
+    // UI-REDESIGN START: help center web route
+    Route::get('/help', [HelpController::class, 'index'])->name('help.index');
+    // UI-REDESIGN END
+
     // ── Profile Settings ───────────────────────────────────────────────────────
     Route::get('/profile',                [ProfileController::class, 'index'])->name('profile.index');
     Route::put('/profile',                [ProfileController::class, 'update'])->name('profile.update');
@@ -181,6 +187,11 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::get('/files/recent',                [DocumentController::class, 'recent'])->name('files.recent');
     Route::get('/files/check-id',              [FileController::class, 'checkId'])->name('files.check-id');
     Route::get('/files/generate-id',           [FileController::class, 'generateId'])->name('files.generate-id');
+    // UI-REDESIGN START: document viewer stream and comments routes
+    Route::get('/files/{file}/preview-stream', [FileController::class, 'previewStream'])->name('files.preview-stream');
+    Route::post('/files/{file}/comments',      [DocumentCommentController::class, 'store'])->name('files.comments.store');
+    Route::delete('/comments/{comment}',       [DocumentCommentController::class, 'destroy'])->name('files.comments.destroy');
+    // UI-REDESIGN END
     Route::get('/files/{file}',                [FileController::class, 'show'])->name('files.show');
     Route::get('/files/{file}/edit',           [FileController::class, 'edit'])->name('files.edit');
     Route::put('/files/{file}',                [FileController::class, 'update'])->name('files.update');

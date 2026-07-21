@@ -322,6 +322,40 @@ This increment completes Backup & Restore Management as an admin-only workflow. 
 | `resources/views/admin/backups.blade.php` | Backup UI | Adds an enterprise backup management page with create action, backup package table, download actions and restore validation/application form. | backup and restore management page |
 | `tests/Feature/BackupManagementTest.php` | Regression coverage | Covers backup package creation/list/download, restore validation, confirmation-gated apply protection and admin page rendering. | backup and restore regression coverage |
 
+## SRS feature completion 13: help center and user guide
+
+This increment completes the in-app Help Center/User Guide only. It is read-only and does not change business workflow behavior, permissions, database schema, or existing document actions.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `app/Http/Controllers/HelpController.php` | Help web page | Adds an authenticated help center page with workflow sections and role-aware available action flags. | role-aware help center web page |
+| `app/Http/Controllers/Api/HelpController.php` | Help API | Adds a JSON help payload for future client-side help/search usage, including permission-aware available actions. | help center api payload |
+| `routes/web.php` | Help web route | Adds `/help` under existing authenticated middleware. | help center web route |
+| `routes/api.php` | Help API route | Adds `/api/v1/help` under existing Sanctum/active employee middleware. | help center api endpoint |
+| `resources/views/layouts/app.blade.php` | Navigation | Adds Help Center to the authenticated sidebar for all signed-in users. | help center navigation |
+| `resources/views/help/index.blade.php` | Help UI | Adds a responsive Help Center with quick shortcuts, role-aware action checklist and workflow guide cards. | help center page |
+| `resources/css/dms.css` | Help presentation | Adds theme-aware responsive cards, role-action list, and guide layout styles. | help center screens |
+| `tests/Feature/HelpCenterTest.php` | Regression coverage | Covers authenticated page rendering, role-aware API payload and guest redirect behavior. | help center regression coverage |
+
+## SRS feature completion 14: document viewer tools and comments
+
+This increment completes practical Document Viewer tools and document comments/highlights. It preserves existing download/edit/share/archive/version behavior and adds only viewer UI, inline preview streaming, and review-note persistence.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `database/migrations/2026_07_21_000001_create_document_comments_table.php` | Viewer comments persistence | Adds document comments/highlights with author, type, optional page number, selected text, body, timestamps and soft deletes. | document viewer comments records |
+| `app/Models/DocumentComment.php` | Viewer comments domain | Adds the comment model and relationships to files and employees. | document viewer comments model |
+| `app/Models/File.php` | File relationships | Adds the file-to-comments relationship without changing existing file attributes or policies. | document viewer comments relationship |
+| `app/Http/Controllers/DocumentCommentController.php` | Web comments | Adds permission-aware comment/highlight create and delete actions for document preview. | document viewer comment web actions |
+| `app/Http/Controllers/Api/DocumentCommentController.php` | Comment API | Adds JSON list/create/delete endpoints for document viewer comments with owner/admin delete protection. | document viewer comment api actions |
+| `app/Http/Controllers/FileController.php` | Viewer stream | Loads comments for preview and adds an authenticated inline preview stream for PDFs/images and browser-supported files. | inline document viewer stream |
+| `routes/web.php` | Viewer web routes | Adds preview stream, comment create, and comment delete routes before the existing file show route. | document viewer stream and comments routes |
+| `routes/api.php` | Viewer API routes | Adds comment list/create/delete routes before the existing file detail route. | document viewer comments api endpoints |
+| `resources/views/documents/preview.blade.php` | Viewer UI | Adds zoom, rotate, print, PDF page jump, inline preview frame, fallback download state, comments form, highlight support, and review note list. | document viewer tools state; document viewer tools and comments |
+| `resources/js/app.js` | Viewer controls | Adds vanilla-JS toolbar behavior for zoom, rotate, print and PDF page jumps. | document viewer toolbar controls |
+| `resources/css/dms.css` | Viewer presentation | Adds responsive, theme-aware viewer frame, toolbar, fallback, comment and highlight styles. | document viewer tools and comments |
+| `tests/Feature/DocumentViewerToolsTest.php` | Regression coverage | Covers preview rendering, comment lifecycle/activity logging, and inline preview stream access. | document viewer tools regression coverage |
+
 ## Verification coverage
 
 - `tests/Feature/UiRenderingTest.php` verifies the themed guest shell on sign-in and password-recovery routes (`guest shell rendering regression coverage`).

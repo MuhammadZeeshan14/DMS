@@ -59,6 +59,8 @@ class File extends Model {
     public function metadata(): HasMany      { return $this->hasMany(FileMetadata::class); }
     public function customFieldValues(): HasMany { return $this->hasMany(CustomFieldValue::class, 'file_id'); }
     public function permissions(): HasMany   { return $this->hasMany(DocumentPermission::class); }
+    // UI-REDESIGN: document viewer comments relationship
+    public function comments(): HasMany      { return $this->hasMany(DocumentComment::class); }
     // UI-REDESIGN START: document approval workflow relationships
     public function approvals(): HasMany     { return $this->hasMany(DocumentApproval::class); }
     // UI-REDESIGN END
