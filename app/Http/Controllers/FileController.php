@@ -3,7 +3,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\UploadFileRequest;
 use App\Http\Resources\FileResource;
-use App\Models\{DocumentApproval, Employee, File};
+use App\Models\{DocumentApproval, DocumentFavorite, Employee, File};
 use App\Models\Folder;
 use App\Services\CheckInOutService;
 use App\Services\DocumentApprovalService;
@@ -32,7 +32,7 @@ class FileController extends Controller
     {
         $this->authorize('view', $file);
 
-        $file->load(['folder.parent', 'uploadedBy', 'metadata', 'customFieldValues.definition', 'permissions.employee', 'approvals.requester', 'approvals.assignee', 'approvals.decisionMaker', 'comments.employee']);
+        $file->load(['folder.parent', 'uploadedBy', 'metadata', 'customFieldValues.definition', 'permissions.employee', 'approvals.requester', 'approvals.assignee', 'approvals.decisionMaker', 'comments.employee', 'externalLinks.creator']);
         $file->setMeta('last_accessed_at', now()->toIso8601String());
 
         $breadcrumbs = [];
@@ -249,9 +249,10 @@ class FileController extends Controller
         $validated = $request->validate([
             'assigned_to' => 'nullable|exists:employees,id',
             'comments' => 'nullable|string|max:2000',
+            'due_at' => 'nullable|date',
         ]);
 
-        $this->approvalService->submit($file, $request->user(), $validated['assigned_to'] ?? null, $validated['comments'] ?? null);
+        $this->approvalService->submit($file, $request->user(), $validated['assigned_to'] ?? null, $validated['comments'] ?? null, $validated['due_at'] ?? null);
 
         return back()->with('success', 'Document submitted for approval.');
     }
@@ -274,6 +275,36 @@ class FileController extends Controller
         $this->approvalService->reject($approval, $request->user(), $validated['decision_notes'] ?? null);
 
         return back()->with('success', 'Document rejected.');
+    }
+
+    public function requestRevision(DocumentApproval $approval, Request $request)
+    {
+        $approval->load('file');
+        $this->authorize('approve', $approval->file);
+        $validated = $request->validate(['decision_notes' => 'nullable|string|max:2000']);
+        $this->approvalService->requestRevision($approval, $request->user(), $validated['decision_notes'] ?? null);
+
+        return back()->with('success', 'Document revision requested.');
+    }
+    // UI-REDESIGN END
+
+    // UI-REDESIGN START: document favorite web actions
+    public function favorite(Request $request, File $file)
+    {
+        $this->authorize('view', $file);
+        DocumentFavorite::firstOrCreate(['file_id' => $file->id, 'employee_id' => $request->user()->id]);
+        \App\Models\ActivityLog::record('favorite_document', $file);
+
+        return back()->with('success', 'Document added to favorites.');
+    }
+
+    public function unfavorite(Request $request, File $file)
+    {
+        $this->authorize('view', $file);
+        DocumentFavorite::where('file_id', $file->id)->where('employee_id', $request->user()->id)->delete();
+        \App\Models\ActivityLog::record('unfavorite_document', $file);
+
+        return back()->with('success', 'Document removed from favorites.');
     }
     // UI-REDESIGN END
 

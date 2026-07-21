@@ -4,7 +4,12 @@
 
 @section('content')
 {{-- UI-REDESIGN START: document approval inbox view --}}
-<x-ui.page-header title="Workflow inbox" kicker="Document approvals" description="Review submitted documents and record approval decisions." icon="bi-inboxes-fill" />
+<x-ui.page-header title="Workflow inbox" kicker="Document approvals" description="Review submitted documents, monitor deadlines, request revisions, and trigger reminder/escalation notices." icon="bi-inboxes-fill">
+    <form action="{{ route('workflow.reminders') }}" method="POST">
+        @csrf
+        <button class="btn btn-primary" type="submit"><i class="bi bi-bell"></i> Run reminders</button>
+    </form>
+</x-ui.page-header>
 
 <section class="card metadata-panel workflow-inbox-panel">
     <div class="metadata-card-header">
@@ -27,6 +32,21 @@
                         &middot; submitted by {{ $approval->requester?->name ?? 'Unknown' }}
                         {{ $approval->requested_at ? 'on '.$approval->requested_at->format('d M Y H:i') : '' }}
                     </p>
+                    {{-- UI-REDESIGN START: approval due date and escalation state --}}
+                    <div class="workflow-approval-flags">
+                        @if($approval->due_at)
+                            <span class="badge badge-{{ $approval->due_at->isPast() ? 'red' : 'yellow' }}">
+                                <i class="bi bi-calendar-event"></i> Due {{ $approval->due_at->format('d M Y H:i') }}
+                            </span>
+                        @endif
+                        @if($approval->reminder_sent_at)
+                            <span class="badge badge-gray"><i class="bi bi-bell"></i> Reminded</span>
+                        @endif
+                        @if($approval->escalated_at)
+                            <span class="badge badge-red"><i class="bi bi-exclamation-triangle"></i> Escalated</span>
+                        @endif
+                    </div>
+                    {{-- UI-REDESIGN END --}}
                     @if($approval->comments)
                         <div class="workflow-approval-comment">{{ $approval->comments }}</div>
                     @endif
@@ -42,6 +62,11 @@
                     @csrf
                     <input type="hidden" name="decision_notes" value="Rejected from workflow inbox.">
                     <button class="btn btn-outline btn-sm" type="submit"><i class="bi bi-x-circle"></i> Reject</button>
+                </form>
+                <form action="{{ route('approvals.revision', $approval->id) }}" method="POST">
+                    @csrf
+                    <input type="hidden" name="decision_notes" value="Revision requested from workflow inbox.">
+                    <button class="btn btn-outline btn-sm" type="submit"><i class="bi bi-pencil-square"></i> Revision</button>
                 </form>
             </div>
         </article>

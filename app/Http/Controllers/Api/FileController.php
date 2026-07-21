@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\{UploadBatchRequest, UploadFileRequest};
 use App\Jobs\AutoIndexJob;
-use App\Models\{ActivityLog, BulkUploadBatch, BulkUploadItem, CustomFieldValue, DocumentApproval, DocumentPermission, File, Folder};
+use App\Models\{ActivityLog, BulkUploadBatch, BulkUploadItem, CustomFieldValue, DocumentApproval, DocumentFavorite, DocumentPermission, File, Folder};
 use App\Services\{CheckInOutService, DocumentApprovalService, DocumentSharingService, DocumentTextExtractionService, FileMetadataService, FileUploadService, NotificationService};
 use App\Support\UserDataScope;
 use Illuminate\Http\JsonResponse;
@@ -346,15 +346,58 @@ class FileController extends Controller
         ]);
     }
 
+    public function approvalReminders(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->hasPermission('approve_files') || $request->user()->isAdmin(), 403);
+
+        return response()->json([
+            'message' => 'Approval reminders and escalations processed.',
+            'data' => $this->approvalService->sendDueRemindersAndEscalations($request->user()),
+        ]);
+    }
+
+    public function favorites(Request $request): JsonResponse
+    {
+        $files = UserDataScope::files($request->user())
+            ->latestVersions()
+            ->with(['folder', 'uploadedBy', 'metadata'])
+            ->whereHas('favorites', fn ($query) => $query->where('employee_id', $request->user()->id))
+            ->latest('updated_at')
+            ->get();
+
+        return response()->json([
+            'data' => $files->map(fn (File $file) => $this->formatFile($file))->values(),
+        ]);
+    }
+
+    public function favorite(Request $request, File $file): JsonResponse
+    {
+        $this->authorize('view', $file);
+        DocumentFavorite::firstOrCreate(['file_id' => $file->id, 'employee_id' => $request->user()->id]);
+        ActivityLog::record('favorite_document', $file);
+
+        return response()->json(['is_favorite' => true, 'message' => 'Document added to favorites.']);
+    }
+
+    public function unfavorite(Request $request, File $file): JsonResponse
+    {
+        $this->authorize('view', $file);
+        DocumentFavorite::where('file_id', $file->id)->where('employee_id', $request->user()->id)->delete();
+        ActivityLog::record('unfavorite_document', $file);
+
+        return response()->json(['is_favorite' => false, 'message' => 'Document removed from favorites.']);
+    }
+
     public function submitApproval(Request $request, File $file): JsonResponse
     {
         $this->authorize('submitApproval', $file);
         $validated = $request->validate([
             'assigned_to' => 'nullable|exists:employees,id',
             'comments' => 'nullable|string|max:2000',
+            'due_at' => 'nullable|date',
         ]);
 
-        $approval = $this->approvalService->submit($file, $request->user(), $validated['assigned_to'] ?? null, $validated['comments'] ?? null);
+        $approval = $this->approvalService->submit($file, $request->user(), $validated['assigned_to'] ?? null, $validated['comments'] ?? null, $validated['due_at'] ?? null);
 
         return response()->json([
             'message' => 'Document submitted for approval.',
@@ -383,6 +426,18 @@ class FileController extends Controller
         return response()->json([
             'message' => 'Document rejected.',
             'data' => $this->formatApproval($this->approvalService->reject($approval, $request->user(), $validated['decision_notes'] ?? null)),
+        ]);
+    }
+
+    public function requestRevision(DocumentApproval $approval, Request $request): JsonResponse
+    {
+        $approval->load('file');
+        $this->authorize('approve', $approval->file);
+        $validated = $request->validate(['decision_notes' => 'nullable|string|max:2000']);
+
+        return response()->json([
+            'message' => 'Document revision requested.',
+            'data' => $this->formatApproval($this->approvalService->requestRevision($approval, $request->user(), $validated['decision_notes'] ?? null)),
         ]);
     }
     // UI-REDESIGN END
@@ -537,6 +592,11 @@ class FileController extends Controller
             'status' => $approval->status,
             'comments' => $approval->comments,
             'decision_notes' => $approval->decision_notes,
+            'due_at' => $approval->due_at?->toIso8601String(),
+            'reminder_sent_at' => $approval->reminder_sent_at?->toIso8601String(),
+            'escalated_at' => $approval->escalated_at?->toIso8601String(),
+            'revision_requested_at' => $approval->revision_requested_at?->toIso8601String(),
+            'revision_notes' => $approval->revision_notes,
             'requested_at' => $approval->requested_at?->toIso8601String(),
             'decided_at' => $approval->decided_at?->toIso8601String(),
             'file' => $approval->relationLoaded('file') && $approval->file ? [

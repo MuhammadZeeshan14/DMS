@@ -14,13 +14,33 @@ class AuthController extends Controller
     {
         $request->validate(['email'=>'required|email','password'=>'required|string']);
         $employee = Employee::where('email',$request->email)->where('is_deleted',false)->first();
-        if(!$employee || !Hash::check($request->password,$employee->password))
+        // UI-REDESIGN START: account lock and password expiry enforcement
+        if ($employee?->account_locked_at && $employee->account_locked_at->greaterThan(now()->subMinutes(15))) {
+            return response()->json(['message' => 'Account temporarily locked after repeated failed login attempts. Try again later or contact administrator.'], 423);
+        }
+        if ($employee?->account_locked_at && $employee->account_locked_at->lessThanOrEqualTo(now()->subMinutes(15))) {
+            $employee->update(['failed_login_count' => 0, 'account_locked_at' => null]);
+        }
+        if(!$employee || !Hash::check($request->password,$employee->password)) {
+            if ($employee) {
+                $failed = ((int) $employee->failed_login_count) + 1;
+                $employee->update([
+                    'failed_login_count' => $failed,
+                    'account_locked_at' => $failed >= 5 ? now() : null,
+                ]);
+                \App\Models\ActivityLog::record('failed_login', $employee, ['failed_login_count' => $failed]);
+            }
             throw ValidationException::withMessages(['email'=>['Incorrect credentials.']]);
+        }
         if(!$employee->is_active)
             return response()->json(['message'=>'Account deactivated. Contact administrator.'],403);
         if($employee->employment_status==='terminated')
             return response()->json(['message'=>'Account terminated.'],403);
-        $employee->update(['last_login_at'=>now()]);
+        if ($employee->password_expires_at && $employee->password_expires_at->isPast()) {
+            return response()->json(['message' => 'Password expired. Please contact administrator or reset your password.'], 403);
+        }
+        $employee->update(['last_login_at'=>now(), 'failed_login_count' => 0, 'account_locked_at' => null, 'last_login_ip' => $request->ip()]);
+        // UI-REDESIGN END
         \App\Models\ActivityLog::record('login', $employee);
         $token = $employee->createToken('dms-token')->plainTextToken;
         return response()->json([

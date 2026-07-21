@@ -71,7 +71,14 @@ class ProfileController extends Controller
             return back()->withErrors(['current_password' => 'Current password is incorrect.'])->withInput();
         }
 
-        $employee->update(['password' => Hash::make($request->password)]);
+        $employee->update([
+            'password' => Hash::make($request->password),
+            // UI-REDESIGN: account security records self-service password change
+            'password_changed_at' => now(),
+            'password_expires_at' => null,
+            'failed_login_count' => 0,
+            'account_locked_at' => null,
+        ]);
 
         // Revoke all existing tokens (force re-login on all devices)
         $employee->tokens()->delete();

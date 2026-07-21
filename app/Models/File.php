@@ -61,6 +61,10 @@ class File extends Model {
     public function permissions(): HasMany   { return $this->hasMany(DocumentPermission::class); }
     // UI-REDESIGN: document viewer comments relationship
     public function comments(): HasMany      { return $this->hasMany(DocumentComment::class); }
+    // UI-REDESIGN: external document sharing links relationship
+    public function externalLinks(): HasMany { return $this->hasMany(ExternalDocumentLink::class); }
+    // UI-REDESIGN: per-user document favorites relationship
+    public function favorites(): HasMany     { return $this->hasMany(DocumentFavorite::class); }
     // UI-REDESIGN START: document approval workflow relationships
     public function approvals(): HasMany     { return $this->hasMany(DocumentApproval::class); }
     // UI-REDESIGN END
@@ -124,6 +128,12 @@ class File extends Model {
     public function pendingApproval(): ?DocumentApproval {
         $approvals = $this->relationLoaded('approvals') ? $this->approvals : $this->approvals()->latest('requested_at')->get();
         return $approvals->firstWhere('status', 'pending');
+    }
+    // UI-REDESIGN END
+    // UI-REDESIGN START: document favorite helper
+    public function isFavoriteFor(int $employeeId): bool
+    {
+        return $this->favorites()->where('employee_id', $employeeId)->exists();
     }
     // UI-REDESIGN END
     public function getFileSizeFormattedAttribute(): string {

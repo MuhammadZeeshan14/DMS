@@ -17,11 +17,20 @@ class DocumentApproval extends Model
         'decision_notes',
         'decided_by',
         'requested_at',
+        'due_at',
+        'reminder_sent_at',
+        'escalated_at',
+        'revision_requested_at',
+        'revision_notes',
         'decided_at',
     ];
 
     protected $casts = [
         'requested_at' => 'datetime',
+        'due_at' => 'datetime',
+        'reminder_sent_at' => 'datetime',
+        'escalated_at' => 'datetime',
+        'revision_requested_at' => 'datetime',
         'decided_at' => 'datetime',
     ];
 

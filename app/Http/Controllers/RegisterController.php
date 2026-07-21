@@ -52,6 +52,8 @@ class RegisterController extends Controller
             'name'              => $validated['name'],
             'email'             => $validated['email'],
             'password'          => Hash::make($validated['password']),
+            // UI-REDESIGN: account security records initial password timestamp
+            'password_changed_at' => now(),
             'phone'             => $validated['phone'] ?? null,
             'designation'       => $validated['designation'] ?? 'Employee',
             'sub_department_id' => $validated['sub_department_id'],

@@ -79,5 +79,15 @@ class FilePolicy
     {
         return $this->archive($e, $f);
     }
+
+    public function legalHold(Employee $e, File $f): bool
+    {
+        return $this->archive($e, $f);
+    }
+
+    public function permanentDelete(Employee $e, File $f): bool
+    {
+        return $this->archive($e, $f) && $f->getMeta('status') === 'archived' && $f->getMeta('legal_hold') !== '1';
+    }
     // UI-REDESIGN END
 }

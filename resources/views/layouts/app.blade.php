@@ -100,6 +100,15 @@
         <span class="sidebar-badge d-none" id="notification-sidebar-badge">0</span>
     </a>
     {{-- UI-REDESIGN END --}}
+    {{-- UI-REDESIGN START: external sharing navigation --}}
+    @if($user->hasPermission('manage_permissions'))
+    <a href="{{ route('external-links.manage') }}"
+       class="sidebar-item {{ request()->routeIs('external-links.manage') ? 'active' : '' }}"
+       data-label="External Links">
+        <i class="bi bi-link-45deg icon"></i><span>External Links</span>
+    </a>
+    @endif
+    {{-- UI-REDESIGN END --}}
     {{-- UI-REDESIGN START: help center navigation --}}
     <a href="{{ route('help.index') }}"
        class="sidebar-item {{ request()->routeIs('help.*') ? 'active' : '' }}"

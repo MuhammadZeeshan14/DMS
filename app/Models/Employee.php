@@ -23,7 +23,8 @@ class Employee extends Authenticatable
     protected $fillable = [
         'sub_department_id', 'employee_code', 'name', 'email', 'password',
         'designation', 'phone', 'joining_date', 'employment_status',
-        'photo_path', 'is_active', 'is_deleted', 'last_login_at', 'created_by',
+        'password_changed_at', 'password_expires_at',
+        'photo_path', 'is_active', 'is_deleted', 'last_login_at', 'failed_login_count', 'account_locked_at', 'last_login_ip', 'created_by',
     ];
 
     protected $hidden = ['password', 'remember_token'];
@@ -31,8 +32,12 @@ class Employee extends Authenticatable
     protected $casts = [
         'is_active'     => 'boolean',
         'is_deleted'    => 'boolean',
+        'failed_login_count' => 'integer',
         'joining_date'  => 'date',
         'last_login_at' => 'datetime',
+        'account_locked_at' => 'datetime',
+        'password_changed_at' => 'datetime',
+        'password_expires_at' => 'datetime',
     ];
 
     // ── Relationships ─────────────────────────────────────────────────────────
@@ -102,6 +107,13 @@ class Employee extends Authenticatable
     // UI-REDESIGN END
 
     // ── Permission helpers ────────────────────────────────────────────────────
+
+    // UI-REDESIGN START: employee document favorites relationship
+    public function documentFavorites(): HasMany
+    {
+        return $this->hasMany(DocumentFavorite::class);
+    }
+    // UI-REDESIGN END
 
     public function hasPermission(string $name): bool
     {

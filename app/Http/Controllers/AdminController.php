@@ -237,6 +237,8 @@ class AdminController extends Controller
             'name'              => $validated['name'],
             'email'             => $validated['email'],
             'password'          => Hash::make($validated['password']),
+            // UI-REDESIGN: account security records admin-created password timestamp
+            'password_changed_at' => now(),
             'phone'             => $validated['phone'] ?? null,
             'designation'       => $validated['designation'] ?? 'Employee',
             'sub_department_id' => $validated['sub_department_id'],
@@ -267,7 +269,14 @@ class AdminController extends Controller
     {
         $this->requireAdmin();
         $request->validate(['password' => 'required|string|min:8|confirmed']);
-        $employee->update(['password' => Hash::make($request->password)]);
+        $employee->update([
+            'password' => Hash::make($request->password),
+            // UI-REDESIGN: account security clears lockout on admin password reset
+            'password_changed_at' => now(),
+            'password_expires_at' => null,
+            'failed_login_count' => 0,
+            'account_locked_at' => null,
+        ]);
         $employee->tokens()->delete();
         ActivityLog::record('password_reset_by_admin', $employee);
         return back()->with('success', "Password reset for {$employee->name}.");

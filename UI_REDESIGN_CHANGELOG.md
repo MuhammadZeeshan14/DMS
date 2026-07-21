@@ -356,6 +356,109 @@ This increment completes practical Document Viewer tools and document comments/h
 | `resources/css/dms.css` | Viewer presentation | Adds responsive, theme-aware viewer frame, toolbar, fallback, comment and highlight styles. | document viewer tools and comments |
 | `tests/Feature/DocumentViewerToolsTest.php` | Regression coverage | Covers preview rendering, comment lifecycle/activity logging, and inline preview stream access. | document viewer tools regression coverage |
 
+## SRS feature completion 15: external document sharing links
+
+This increment completes SRS external sharing basics: temporary public links, optional password protection, expiry, max-use limits, download restriction, public preview, and revocation. It preserves existing internal document sharing and permission behavior.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `database/migrations/2026_07_21_000002_create_external_document_links_table.php` | External link persistence | Adds external link records with token hash, optional password hash, expiry, download flag, max uses, access counts, last access, and revocation timestamp. | external document sharing links records |
+| `app/Models/ExternalDocumentLink.php` | External link domain | Adds link model, file/creator relationships, and usability/password helpers. | external document sharing link model |
+| `app/Models/File.php` | File relationships | Adds file-to-external-links relationship without changing existing file payloads. | external document sharing links relationship |
+| `app/Services/ExternalDocumentLinkService.php` | External link workflow | Creates random-token links, stores token hashes, generates one-time visible URLs, resolves tokens, tracks access, logs activity, and revokes links. | external document sharing link workflow |
+| `app/Http/Controllers/ExternalDocumentLinkController.php` | Web/public links | Adds authenticated link creation/revocation/management plus public unlock, view, inline stream, and download actions. | external document sharing web workflow |
+| `app/Http/Controllers/Api/ExternalDocumentLinkController.php` | External link API | Adds JSON list/create/revoke endpoints under existing sharing authorization. | external document sharing api workflow |
+| `routes/web.php` | Web/public routes | Adds public `/external-share/{token}` routes and authenticated external-link management routes. | public external document sharing routes; external document sharing management routes |
+| `routes/api.php` | API routes | Adds external-link list/create/revoke routes under the existing `manage_permissions` middleware. | external document sharing api endpoints |
+| `resources/views/layouts/app.blade.php` | Navigation | Adds External Links navigation for users with `manage_permissions`. | external sharing navigation |
+| `resources/views/documents/preview.blade.php` | Document preview | Adds external-link creation/revoke panel for authorized users. | external document sharing panel |
+| `resources/views/external-links/unlock.blade.php` | Public unlock UI | Adds password entry screen for protected links using the guest layout. | password-protected external link unlock |
+| `resources/views/external-links/show.blade.php` | Public share UI | Adds public shared-document view with inline preview and download restriction messaging. | external document sharing public view |
+| `resources/views/external-links/manage.blade.php` | Link management UI | Adds a table of external links, usage, expiry, status, and revoke actions. | external document sharing management page |
+| `resources/css/dms.css` | External sharing presentation | Adds theme-aware external-share forms, rows, public cards, and preview frame styles. | external document sharing screens |
+| `tests/Feature/ExternalDocumentSharingTest.php` | Regression coverage | Covers API create/revoke, password-protected public unlock, view-only streaming, download blocking, preview panel rendering, and management page rendering. | external document sharing regression coverage |
+
+## SRS feature completion 16: retention policy and legal hold governance
+
+This increment completes the partial Archive/Retention Management SRS items that already had metadata fields but lacked operational workflows. It uses existing metadata storage and permissions; no route, payload, database schema, role, or permission names were removed.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `app/Services/ArchiveManagementService.php` | Retention governance | Adds retention/expiry review queries, summary counts, legal hold apply/release, legal-hold-aware auto-archive, and guarded permanent delete for archived records only. File binaries are deleted only during explicit permanent delete. | retention policy and legal hold governance |
+| `app/Policies/FilePolicy.php` | Authorization | Adds legal hold and permanent-delete abilities by reusing existing archive authorization and blocking permanent delete unless a document is archived and not on legal hold. | archive management abilities |
+| `app/Http/Controllers/ArchiveController.php` | Web archive workflow | Supplies governance summary/retention queue data and adds web actions for legal hold, legal hold release, auto-archive and permanent delete. | archive management web actions |
+| `app/Http/Controllers/Api/ArchiveController.php` | Archive API | Adds retention review, governance summary, legal hold, legal hold release, auto-archive and permanent-delete JSON actions while preserving existing archive/restore responses. | archive management API |
+| `routes/web.php` | Archive web routes | Adds retention auto-archive, legal hold/release and permanent-delete routes under existing authenticated web middleware. | archive management web routes |
+| `routes/api.php` | Archive API routes | Adds retention review, auto-archive, legal hold/release and permanent-delete API endpoints. | archive management endpoints |
+| `resources/views/archive/index.blade.php` | Archive UI | Expands archive management into a retention workspace with KPI summary cards, a retention-review queue, legal hold controls, auto-archive action and guarded permanent-delete controls. | archive management view; retention governance summary; retention review queue |
+| `resources/css/dms.css` | Archive presentation | Adds responsive layout support for governance cards, retention rows and archive action groups. | archive management screens |
+| `tests/Feature/ArchiveManagementTest.php` | Regression coverage | Covers retention review API, legal-hold safeguards, auto-archive behavior, permanent delete guardrails, activity logging and storage deletion. | archive management regression coverage |
+
+## SRS feature completion 17: approval workflow due dates, reminders, escalation and revisions
+
+This increment completes the partial Workflow Management SRS items around review due dates, reminder/escalation tracking, and revision requests. It extends the existing approval workflow without changing approval permissions or the established submit/approve/reject behavior.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `database/migrations/2026_07_21_000003_add_governance_fields_to_document_approvals_table.php` | Approval records | Adds nullable due date, reminder timestamp, escalation timestamp, revision request timestamp and revision notes to existing approval rows. Existing rows remain valid. | approval due dates reminders escalation and revisions; approval due dates reminders escalation and revisions rollback |
+| `app/Models/DocumentApproval.php` | Approval model | Allows and casts the new workflow governance fields. | document approval workflow model |
+| `app/Services/DocumentApprovalService.php` | Workflow domain | Accepts due dates on submission, orders pending approvals by due date, sends in-app due reminders, escalates overdue approvals, and records revision requests with requester notifications. | document approval workflow service; approval workflow notifications; approval decision notifications |
+| `app/Http/Controllers/FileController.php` | Web workflow actions | Accepts approval due dates and adds a reviewer action for requesting revisions. | web document approval workflow actions |
+| `app/Http/Controllers/Api/FileController.php` | Workflow API | Adds approval reminder/escalation processing, due-date submission, revision-request endpoint and response fields for due/reminder/escalation/revision state. | complete document approval workflow API; document approval workflow formatter |
+| `app/Http/Controllers/WorkflowController.php` | Workflow inbox | Adds a permission-aware web action to run due reminder and escalation processing. | document approval inbox page |
+| `routes/web.php` | Workflow web routes | Adds workflow reminder processing and approval revision-request routes. | document approval workflow routes; web document approval workflow routes |
+| `routes/api.php` | Workflow API routes | Adds approval reminder/escalation and revision-request endpoints. | document approval inbox endpoint; document approval decision endpoints |
+| `resources/views/documents/preview.blade.php` | Document approval UI | Adds due-date submission, pending due/overdue/escalated display, revision request action and revision notes in approval history. | document approval workflow status summary; approval workflow due date input; document approval workflow panel |
+| `resources/views/workflow/inbox.blade.php` | Workflow inbox UI | Adds reminder run action, due/overdue/reminded/escalated badges and a revision shortcut. | document approval inbox view; approval due date and escalation state |
+| `resources/css/dms.css` | Workflow presentation | Adds compact flag layout for due/reminder/escalation badges. | document approval workflow screens |
+| `tests/Feature/DocumentApprovalWorkflowTest.php` | Regression coverage | Covers due-date submission, pending inbox data, reminder/escalation processing, notifications and revision-request behavior. | document approval workflow regression coverage |
+
+## SRS feature completion 18: dashboard workspace intelligence
+
+This increment completes the partial Dashboard SRS requirements using existing scoped document, metadata, approval, favorite-folder, activity and report data. It is read-only and does not change dashboard routes, permissions or backend mutations.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `app/Http/Controllers/DashboardController.php` | Dashboard data | Adds scoped KPI data for today uploads, pending approvals, approved/expired/archived documents, storage usage, recent documents, recent activity, favorite folders, workflow status and seven-day upload trends. | complete SRS dashboard metrics; dashboard workflow activity and chart data; dashboard metadata aggregation helpers |
+| `resources/views/dashboard/index.blade.php` | Dashboard UI | Adds completed KPI cards plus recent documents, recent activity, favorite folders, workflow status and upload-trend panels while retaining the existing welcome, quick actions and folder sections. | dashboard formatting helpers; complete SRS dashboard KPI cards; dashboard workflow clarity panels |
+| `resources/css/dms.css` | Dashboard presentation | Adds responsive dashboard panel grids, list rows, icons and trend bars using semantic theme tokens. | complete SRS dashboard panels |
+| `tests/Feature/DashboardWorkspaceTest.php` | Regression coverage | Covers dashboard rendering for SRS metrics, workflow panels, favorites, recent documents and scoped records. | dashboard workspace regression coverage |
+
+## SRS feature completion 19: favorite documents
+
+This increment completes the Favorite Documents SRS item that was still only covered by favorite folders. It adds per-user favorite documents without changing document visibility rules; only files the user can already view can be favorited or listed.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `database/migrations/2026_07_21_000004_create_document_favorites_table.php` | Document favorites persistence | Adds a per-user document favorites table with unique file/user pairs and cascading cleanup. | per-user document favorites; document favorites rollback |
+| `app/Models/DocumentFavorite.php` | Document favorites domain | Adds the favorite model and file/employee relationships. | per-user document favorite model |
+| `app/Models/File.php` | File relationships | Adds favorites relationship and `isFavoriteFor()` helper for Blade/controllers. | per-user document favorites relationship; document favorite helper |
+| `app/Models/Employee.php` | Employee relationships | Adds employee-to-document-favorites relationship. | employee document favorites relationship |
+| `app/Http/Controllers/FileController.php` | Web favorite actions | Adds permission-aware favorite/unfavorite handlers for document preview forms. | document favorite web actions |
+| `app/Http/Controllers/Api/FileController.php` | Favorite API | Adds list, favorite and unfavorite JSON endpoints using existing file visibility authorization. | document favorite api endpoints |
+| `app/Http/Controllers/DashboardController.php` | Dashboard data | Supplies favorite documents to the dashboard alongside favorite folders. | dashboard workflow activity and chart data |
+| `routes/web.php` | Web routes | Adds favorite/unfavorite document routes before the generic file preview route. | document favorite web routes |
+| `routes/api.php` | API routes | Adds favorite document list/toggle endpoints before generic file detail routes. | document favorite api endpoints |
+| `resources/views/documents/preview.blade.php` | Document preview | Adds a favorite/favorited action in the existing document action row. | document favorite action |
+| `resources/views/dashboard/index.blade.php` | Dashboard UI | Adds Favorite Documents panel for pinned files. | dashboard workflow clarity panels |
+| `tests/Feature/DocumentFavoriteTest.php` | Regression coverage | Covers API favorite/list/unfavorite, preview state, dashboard rendering and activity logging. | document favorite regression coverage |
+
+## SRS feature completion 20: account lockout and password expiry
+
+This increment completes the partial security/account-control SRS items for failed-login lockout and password expiry. It uses the existing `failed_login_count` and `account_locked_at` fields, adds nullable password timestamp fields, and preserves the current active/terminated account checks.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `database/migrations/2026_07_21_000005_add_password_expiry_to_employees_table.php` | Account security schema | Adds nullable password changed/expiry timestamps without changing existing employees. | account lock and password expiry fields; password expiry fields rollback |
+| `app/Models/Employee.php` | Employee account model | Allows/casts failed-login, lockout, login IP and password lifecycle fields. | account security fields; employee document favorites relationship |
+| `app/Http/Controllers/Api/AuthController.php` | API authentication | Enforces 5 failed attempts, 15-minute lockout, expired-password blocking, failed-login audit events and success counter reset. | account lock and password expiry enforcement |
+| `routes/web.php` | Web authentication | Mirrors lockout/expiry enforcement in the existing web login route and records last login IP. | account lock and password expiry enforcement |
+| `app/Http/Controllers/RegisterController.php` | Registration | Records initial password timestamp for newly registered accounts. | account security records initial password timestamp |
+| `app/Http/Controllers/AdminController.php` | Admin user management | Records admin-created password timestamp and clears lockout/expiry state on admin password reset. | account security records admin-created password timestamp; account security clears lockout on admin password reset |
+| `app/Http/Controllers/ProfileController.php` | Profile password change | Records self-service password change timestamp and clears lockout/expiry state. | account security records self-service password change |
+| `routes/api.php` | API password change | Records API password changes and clears stale lockout/expiry state. | account security records API password change |
+| `tests/Feature/AccountSecurityTest.php` | Regression coverage | Covers repeated failed-login lockout, lock-window success reset and expired-password blocking. | account lock and password expiry regression coverage |
+
 ## Verification coverage
 
 - `tests/Feature/UiRenderingTest.php` verifies the themed guest shell on sign-in and password-recovery routes (`guest shell rendering regression coverage`).

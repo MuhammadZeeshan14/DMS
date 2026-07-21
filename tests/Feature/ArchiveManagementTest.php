@@ -102,5 +102,63 @@ class ArchiveManagementTest extends TestCase
             ->assertOk()
             ->assertSee('Restore');
     }
+
+    public function test_retention_review_auto_archive_and_legal_hold_safeguards(): void
+    {
+        $this->file->setMeta('retention_date', now()->subDay()->toDateString());
+
+        $this->actingAs($this->manager, 'sanctum')
+            ->getJson('/api/v1/archive/retention-review')
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'Archive Policy')
+            ->assertJsonPath('governance.retention_due', 1);
+
+        $this->actingAs($this->manager, 'sanctum')
+            ->postJson("/api/v1/files/{$this->file->id}/legal-hold", ['reason' => 'Litigation hold'])
+            ->assertOk()
+            ->assertJsonPath('data.legal_hold', true);
+
+        $this->actingAs($this->manager, 'sanctum')
+            ->postJson('/api/v1/archive/auto-archive')
+            ->assertOk()
+            ->assertJsonPath('data.archived', 0)
+            ->assertJsonPath('data.skipped_legal_hold', 1);
+
+        $this->assertNotSame('archived', $this->file->fresh()->getMeta('status'));
+        $this->assertDatabaseHas('activity_logs', ['action' => 'apply_legal_hold']);
+
+        $this->actingAs($this->manager, 'sanctum')
+            ->postJson("/api/v1/files/{$this->file->id}/release-legal-hold")
+            ->assertOk()
+            ->assertJsonPath('data.legal_hold', false);
+
+        $this->actingAs($this->manager, 'sanctum')
+            ->postJson('/api/v1/archive/auto-archive')
+            ->assertOk()
+            ->assertJsonPath('data.archived', 1);
+
+        $this->assertSame('archived', $this->file->fresh()->getMeta('status'));
+    }
+
+    public function test_permanent_delete_requires_archived_document_without_legal_hold(): void
+    {
+        $this->file->setMeta('status', 'archived');
+        $this->file->setMeta('legal_hold', '1');
+
+        $this->actingAs($this->manager, 'sanctum')
+            ->deleteJson("/api/v1/files/{$this->file->id}/permanent-delete")
+            ->assertForbidden();
+
+        $this->file->metadata()->where('meta_key', 'legal_hold')->delete();
+
+        $this->actingAs($this->manager, 'sanctum')
+            ->deleteJson("/api/v1/files/{$this->file->id}/permanent-delete")
+            ->assertOk()
+            ->assertJsonPath('message', 'Archived document permanently deleted.');
+
+        Storage::disk('local')->assertMissing('documents/archive/source.txt');
+        $this->assertNull(File::withTrashed()->find($this->file->id));
+        $this->assertDatabaseHas('activity_logs', ['action' => 'permanent_delete_document']);
+    }
     // UI-REDESIGN END
 }

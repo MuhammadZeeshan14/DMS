@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\Api\{ArchiveController, AuthController, BackupController, CategoryController, DocumentCommentController, FileController, FolderController, HelpController, OrganizationController, EmployeeController, NotificationController, ReportController, SearchController};
+use App\Http\Controllers\Api\{ArchiveController, AuthController, BackupController, CategoryController, DocumentCommentController, ExternalDocumentLinkController, FileController, FolderController, HelpController, OrganizationController, EmployeeController, NotificationController, ReportController, SearchController};
 use App\Support\UserDataScope;
 use Illuminate\Support\Facades\Route;
 
@@ -172,8 +172,14 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
         // UI-REDESIGN END
     });
     Route::get('/files',                         [FileController::class,'index']);
+    // UI-REDESIGN START: document favorite api endpoints
+    Route::get('/files/favorites',               [FileController::class,'favorites']);
+    Route::post('/files/{file}/favorite',         [FileController::class,'favorite']);
+    Route::delete('/files/{file}/favorite',       [FileController::class,'unfavorite']);
+    // UI-REDESIGN END
     // UI-REDESIGN: document approval inbox endpoint
     Route::get('/workflows/approvals',           [FileController::class,'approvalInbox']);
+    Route::post('/workflows/approvals/reminders',[FileController::class,'approvalReminders']);
     // UI-REDESIGN START: document viewer comments api endpoints
     Route::get('/files/{file}/comments',         [DocumentCommentController::class, 'index']);
     Route::post('/files/{file}/comments',        [DocumentCommentController::class, 'store']);
@@ -195,10 +201,16 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
         // UI-REDESIGN START: document approval decision endpoints
         Route::post('/approvals/{approval}/approve', [FileController::class,'approve']);
         Route::post('/approvals/{approval}/reject',  [FileController::class,'reject']);
+        Route::post('/approvals/{approval}/revision',[FileController::class,'requestRevision']);
         // UI-REDESIGN END
     });
     Route::middleware('permission:manage_permissions')->group(function () {
         Route::post('/files/{file}/permissions', [FileController::class,'updatePermissions']);
+        // UI-REDESIGN START: external document sharing api endpoints
+        Route::get('/external-links', [ExternalDocumentLinkController::class, 'index']);
+        Route::post('/files/{file}/external-links', [ExternalDocumentLinkController::class, 'store']);
+        Route::delete('/external-links/{externalLink}', [ExternalDocumentLinkController::class, 'destroy']);
+        // UI-REDESIGN END
     });
     Route::middleware('permission:delete_files')->group(function () {
         Route::delete('/files/{file}',           [FileController::class,'destroy']);
@@ -219,7 +231,14 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
         $r->validate(['current_password'=>'required','password'=>'required|string|min:8|confirmed']);
         if (!\Illuminate\Support\Facades\Hash::check($r->current_password, $r->user()->password))
             return response()->json(['message'=>'Current password is incorrect.'],422);
-        $r->user()->update(['password'=>\Illuminate\Support\Facades\Hash::make($r->password)]);
+        $r->user()->update([
+            'password'=>\Illuminate\Support\Facades\Hash::make($r->password),
+            // UI-REDESIGN: account security records API password change
+            'password_changed_at' => now(),
+            'password_expires_at' => null,
+            'failed_login_count' => 0,
+            'account_locked_at' => null,
+        ]);
         $r->user()->tokens()->delete();
         return response()->json(['message'=>'Password changed. Please log in again.']);
     });
@@ -233,8 +252,13 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
 
     // UI-REDESIGN START: archive management endpoints
     Route::get('/archive', [ArchiveController::class, 'index']);
+    Route::get('/archive/retention-review', [ArchiveController::class, 'retentionReview']);
+    Route::post('/archive/auto-archive', [ArchiveController::class, 'autoArchive']);
     Route::post('/files/{file}/archive', [ArchiveController::class, 'archive']);
     Route::post('/files/{file}/restore-archive', [ArchiveController::class, 'restore']);
+    Route::post('/files/{file}/legal-hold', [ArchiveController::class, 'legalHold']);
+    Route::post('/files/{file}/release-legal-hold', [ArchiveController::class, 'releaseLegalHold']);
+    Route::delete('/files/{file}/permanent-delete', [ArchiveController::class, 'permanentDelete']);
     // UI-REDESIGN END
 
     // Saved Searches (FIXED: these routes were completely missing from the API)

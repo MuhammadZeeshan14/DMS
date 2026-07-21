@@ -167,6 +167,20 @@
         <div class="metadata-action-row">
             <a href="{{ route('files.download', $file->id) }}" class="btn btn-primary"><i class="bi bi-download"></i> Download</a>
             <a href="{{ route('files.edit', $file->id) }}" class="btn btn-outline"><i class="bi bi-pencil-square"></i> Edit</a>
+            {{-- UI-REDESIGN START: document favorite action --}}
+            @if($file->isFavoriteFor(auth()->id()))
+                <form action="{{ route('files.favorite.destroy', $file->id) }}" method="POST">
+                    @csrf
+                    @method('DELETE')
+                    <button type="submit" class="btn btn-outline"><i class="bi bi-star-fill text-warning"></i> Favorited</button>
+                </form>
+            @else
+                <form action="{{ route('files.favorite', $file->id) }}" method="POST">
+                    @csrf
+                    <button type="submit" class="btn btn-outline"><i class="bi bi-star"></i> Favorite</button>
+                </form>
+            @endif
+            {{-- UI-REDESIGN END --}}
             {{-- UI-REDESIGN START: document sharing action --}}
             @can('share', $file)
                 <button type="button" class="btn btn-outline" data-action="share" data-file-id="{{ $file->id }}">
@@ -205,10 +219,72 @@
             <div><dt>Approval</dt><dd>{{ $latestApproval ? ucfirst(str_replace('_', ' ', $latestApproval->status)) : 'Not submitted' }}</dd></div>
             @if($pendingApproval)
                 <div><dt>Reviewer</dt><dd>{{ $pendingApproval->assignee?->name ?? 'Any authorized reviewer' }}</dd></div>
+                <div><dt>Due</dt><dd>{{ $pendingApproval->due_at ? $pendingApproval->due_at->format('d M Y H:i') : 'No due date' }}</dd></div>
+                @if($pendingApproval->escalated_at)
+                    <div><dt>Escalated</dt><dd>{{ $pendingApproval->escalated_at->format('d M Y H:i') }}</dd></div>
+                @endif
             @endif
             {{-- UI-REDESIGN END --}}
         </dl>
     </aside>
+
+    {{-- UI-REDESIGN START: external document sharing panel --}}
+    @can('share', $file)
+    <section class="card metadata-panel external-share-panel">
+        <div class="metadata-card-header">
+            <div>
+                <h2>External sharing</h2>
+                <p>Create temporary links for people outside DMS Pro. Use passwords and expiry for sensitive documents.</p>
+            </div>
+            <a href="{{ route('external-links.manage') }}" class="btn btn-outline btn-sm"><i class="bi bi-link-45deg me-1"></i>Manage links</a>
+        </div>
+        <form action="{{ route('files.external-links.store', $file->id) }}" method="POST" class="external-share-form">
+            @csrf
+            <div class="row g-2">
+                <div class="col-md-4">
+                    <label class="form-label small" for="external-expires-at">Expires at</label>
+                    <input class="form-control form-control-sm" id="external-expires-at" name="expires_at" type="datetime-local" value="{{ now()->addDays(7)->format('Y-m-d\TH:i') }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small" for="external-max-uses">Max uses</label>
+                    <input class="form-control form-control-sm" id="external-max-uses" name="max_uses" type="number" min="1" max="10000">
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label small" for="external-password">Password</label>
+                    <input class="form-control form-control-sm" id="external-password" name="password" type="text" minlength="6" placeholder="Optional">
+                </div>
+                <div class="col-12">
+                    <label class="form-check">
+                        <input class="form-check-input" type="checkbox" name="allow_download" value="1">
+                        <span class="form-check-label">Allow external recipient to download the file</span>
+                    </label>
+                </div>
+            </div>
+            <button class="btn btn-primary btn-sm mt-2" type="submit"><i class="bi bi-link-45deg me-1"></i>Create external link</button>
+        </form>
+
+        @if($file->externalLinks->isNotEmpty())
+            <div class="external-share-list">
+                @foreach($file->externalLinks->sortByDesc('created_at') as $link)
+                    <div class="external-share-row">
+                        <div>
+                            <strong>{{ $link->revoked_at ? 'Revoked link' : ($link->isUsable() ? 'Active link' : 'Expired link') }}</strong>
+                            <span>{{ $link->access_count }}{{ $link->max_uses ? ' / '.$link->max_uses : '' }} uses · expires {{ $link->expires_at ? $link->expires_at->format('d M Y H:i') : 'never' }} · {{ $link->allow_download ? 'download allowed' : 'view only' }}</span>
+                        </div>
+                        @if(!$link->revoked_at)
+                            <form action="{{ route('external-links.revoke', $link) }}" method="POST">
+                                @csrf
+                                @method('DELETE')
+                                <button class="btn btn-outline-danger btn-sm" type="submit" onclick="return confirm('Revoke this external link?')">Revoke</button>
+                            </form>
+                        @endif
+                    </div>
+                @endforeach
+            </div>
+        @endif
+    </section>
+    @endcan
+    {{-- UI-REDESIGN END --}}
 
     {{-- UI-REDESIGN START: document approval workflow panel --}}
     <section class="card metadata-panel metadata-approval-panel">
@@ -249,6 +325,11 @@
                     </select>
                 </div>
                 <div class="form-group">
+                    {{-- UI-REDESIGN: approval workflow due date input --}}
+                    <label class="form-label" for="approval-due-at">Due date</label>
+                    <input class="form-control" id="approval-due-at" name="due_at" type="datetime-local">
+                </div>
+                <div class="form-group">
                     <label class="form-label" for="approval-comments">Submission comments</label>
                     <textarea class="form-control" id="approval-comments" name="comments" rows="2" placeholder="What should the reviewer pay attention to?"></textarea>
                 </div>
@@ -257,6 +338,11 @@
         @elseif($pendingApproval)
             <div class="metadata-approval-note">
                 Submitted by {{ $pendingApproval->requester?->name ?? 'Unknown' }}.
+                @if($pendingApproval->due_at)
+                    Due {{ $pendingApproval->due_at->format('d M Y H:i') }}.
+                    @if($pendingApproval->due_at->isPast()) <span class="badge badge-red">Overdue</span> @endif
+                    @if($pendingApproval->escalated_at) <span class="badge badge-yellow">Escalated</span> @endif
+                @endif
                 @if($pendingApproval->comments) “{{ $pendingApproval->comments }}” @endif
             </div>
         @endif
@@ -275,6 +361,12 @@
                     <textarea class="form-control" id="approval-reject-notes" name="decision_notes" rows="2"></textarea>
                     <button class="btn btn-danger btn-sm" type="submit"><i class="bi bi-x-circle"></i> Reject</button>
                 </form>
+                <form action="{{ route('approvals.revision', $pendingApproval->id) }}" method="POST">
+                    @csrf
+                    <label class="form-label" for="approval-revision-notes">Revision request</label>
+                    <textarea class="form-control" id="approval-revision-notes" name="decision_notes" rows="2" placeholder="Describe the changes needed."></textarea>
+                    <button class="btn btn-outline btn-sm" type="submit"><i class="bi bi-pencil-square"></i> Request revision</button>
+                </form>
             </div>
         @endif
 
@@ -285,8 +377,14 @@
                         <div>
                             <strong>{{ ucfirst($approval->status) }}</strong>
                             <span>Requested by {{ $approval->requester?->name ?? 'Unknown' }} on {{ $approval->requested_at?->format('d M Y H:i') }}</span>
+                            @if($approval->due_at)
+                                <span>Due {{ $approval->due_at->format('d M Y H:i') }}</span>
+                            @endif
                             @if($approval->decisionMaker)
                                 <span>Decision by {{ $approval->decisionMaker->name }}</span>
+                            @endif
+                            @if($approval->revision_notes)
+                                <span>Revision notes: {{ $approval->revision_notes }}</span>
                             @endif
                         </div>
                         <span class="badge badge-{{ $approval->status === 'approved' ? 'green' : ($approval->status === 'rejected' ? 'red' : ($approval->status === 'pending' ? 'yellow' : 'gray')) }}">

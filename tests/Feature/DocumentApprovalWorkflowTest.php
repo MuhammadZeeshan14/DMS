@@ -81,10 +81,12 @@ class DocumentApprovalWorkflowTest extends TestCase
             ->postJson("/api/v1/files/{$this->file->id}/approval/submit", [
                 'assigned_to' => $this->reviewer->id,
                 'comments' => 'Ready for policy review.',
+                'due_at' => now()->addDay()->format('Y-m-d H:i:s'),
             ])
             ->assertCreated()
             ->assertJsonPath('data.status', 'pending')
-            ->assertJsonPath('data.assigned_to.id', $this->reviewer->id);
+            ->assertJsonPath('data.assigned_to.id', $this->reviewer->id)
+            ->assertJsonPath('data.revision_notes', null);
 
         $this->assertDatabaseHas('document_approvals', [
             'file_id' => $this->file->id,
@@ -98,6 +100,51 @@ class DocumentApprovalWorkflowTest extends TestCase
             ->getJson('/api/v1/workflows/approvals')
             ->assertOk()
             ->assertJsonPath('data.0.file.name', 'Approval Memo');
+    }
+
+    public function test_due_approval_reminders_escalate_overdue_requests(): void
+    {
+        $approvalId = $this->actingAs($this->author, 'sanctum')
+            ->postJson("/api/v1/files/{$this->file->id}/approval/submit", [
+                'assigned_to' => $this->reviewer->id,
+                'due_at' => now()->subHour()->format('Y-m-d H:i:s'),
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        $this->actingAs($this->reviewer, 'sanctum')
+            ->postJson('/api/v1/workflows/approvals/reminders')
+            ->assertOk()
+            ->assertJsonPath('data.reminded', 1)
+            ->assertJsonPath('data.escalated', 1);
+
+        $approval = DocumentApproval::findOrFail($approvalId);
+        $this->assertNotNull($approval->reminder_sent_at);
+        $this->assertNotNull($approval->escalated_at);
+        $this->assertDatabaseHas('dms_notifications', ['employee_id' => $this->reviewer->id, 'type' => 'approval_due_reminder']);
+        $this->assertDatabaseHas('dms_notifications', ['type' => 'approval_escalated']);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'approval_reminder_escalation_run']);
+    }
+
+    public function test_reviewer_can_request_revision_from_pending_approval(): void
+    {
+        $approvalId = $this->actingAs($this->author, 'sanctum')
+            ->postJson("/api/v1/files/{$this->file->id}/approval/submit", [
+                'assigned_to' => $this->reviewer->id,
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        $this->actingAs($this->reviewer, 'sanctum')
+            ->postJson("/api/v1/approvals/{$approvalId}/revision", ['decision_notes' => 'Please attach the signed annex.'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'rejected')
+            ->assertJsonPath('data.revision_notes', 'Please attach the signed annex.');
+
+        $this->assertSame('rejected', $this->file->fresh()->getMeta('status'));
+        $this->assertSame('Please attach the signed annex.', $this->file->fresh()->getMeta('revision_notes'));
+        $this->assertDatabaseHas('activity_logs', ['action' => 'request_revision']);
+        $this->assertDatabaseHas('dms_notifications', ['employee_id' => $this->author->id, 'type' => 'approval_revision_requested']);
     }
 
     public function test_reviewer_can_approve_and_reject_pending_approval_requests(): void

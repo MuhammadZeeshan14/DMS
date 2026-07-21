@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Auth;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\DocumentCommentController;
+use App\Http\Controllers\ExternalDocumentLinkController;
 use App\Http\Controllers\FileController;
 use App\Http\Controllers\Api\FolderController;
 use App\Http\Controllers\SearchController;
@@ -55,7 +56,22 @@ Route::post('/login', function (\Illuminate\Http\Request $request) {
         ->where('is_deleted', false)
         ->first();
 
+    // UI-REDESIGN START: account lock and password expiry enforcement
+    if ($employee?->account_locked_at && $employee->account_locked_at->greaterThan(now()->subMinutes(15))) {
+        return response()->json(['message' => 'Account temporarily locked after repeated failed login attempts. Try again later or contact administrator.'], 423);
+    }
+    if ($employee?->account_locked_at && $employee->account_locked_at->lessThanOrEqualTo(now()->subMinutes(15))) {
+        $employee->update(['failed_login_count' => 0, 'account_locked_at' => null]);
+    }
     if (!$employee || !\Illuminate\Support\Facades\Hash::check($request->password, $employee->password)) {
+        if ($employee) {
+            $failed = ((int) $employee->failed_login_count) + 1;
+            $employee->update([
+                'failed_login_count' => $failed,
+                'account_locked_at' => $failed >= 5 ? now() : null,
+            ]);
+            ActivityLog::record('failed_login', $employee, ['failed_login_count' => $failed]);
+        }
         return response()->json(['message' => 'Incorrect credentials.'], 422);
     }
     if (!$employee->is_active) {
@@ -64,11 +80,15 @@ Route::post('/login', function (\Illuminate\Http\Request $request) {
     if ($employee->employment_status === 'terminated') {
         return response()->json(['message' => 'Account terminated.'], 403);
     }
+    if ($employee->password_expires_at && $employee->password_expires_at->isPast()) {
+        return response()->json(['message' => 'Password expired. Please contact administrator or reset your password.'], 403);
+    }
 
     // Create the web session
     Auth::login($employee);
     $request->session()->regenerate();
-    $employee->update(['last_login_at' => now()]);
+    $employee->update(['last_login_at' => now(), 'failed_login_count' => 0, 'account_locked_at' => null, 'last_login_ip' => $request->ip()]);
+    // UI-REDESIGN END
 
     ActivityLog::record('login', $employee);
 
@@ -95,6 +115,13 @@ Route::post('/logout', function (\Illuminate\Http\Request $request) {
 
 // Signed download stream — no auth middleware, verified by signature
 Route::get('/files/{file}/stream', [FileController::class, 'stream'])->name('files.stream');
+
+// UI-REDESIGN START: public external document sharing routes
+Route::get('/external-share/{token}', [ExternalDocumentLinkController::class, 'show'])->name('external-links.show');
+Route::post('/external-share/{token}/unlock', [ExternalDocumentLinkController::class, 'unlock'])->name('external-links.unlock');
+Route::get('/external-share/{token}/stream', [ExternalDocumentLinkController::class, 'stream'])->name('external-links.stream');
+Route::get('/external-share/{token}/download', [ExternalDocumentLinkController::class, 'download'])->name('external-links.download');
+// UI-REDESIGN END
 
 // ── Protected web routes ──────────────────────────────────────────────────────
 Route::middleware(['auth:sanctum'])->group(function () {
@@ -129,8 +156,12 @@ Route::middleware(['auth:sanctum'])->group(function () {
 
     // UI-REDESIGN START: archive management web routes
     Route::get('/archive', [ArchiveController::class, 'index'])->name('archive.index');
+    Route::post('/archive/auto-archive', [ArchiveController::class, 'autoArchive'])->name('archive.auto-archive');
     Route::post('/files/{file}/archive', [ArchiveController::class, 'archive'])->name('files.archive');
     Route::post('/files/{file}/restore-archive', [ArchiveController::class, 'restore'])->name('files.archive.restore');
+    Route::post('/files/{file}/legal-hold', [ArchiveController::class, 'legalHold'])->name('files.legal-hold');
+    Route::post('/files/{file}/release-legal-hold', [ArchiveController::class, 'releaseLegalHold'])->name('files.legal-hold.release');
+    Route::delete('/files/{file}/permanent-delete', [ArchiveController::class, 'permanentDelete'])->name('files.permanent-delete');
     // UI-REDESIGN END
 
     // UI-REDESIGN START: category management web routes
@@ -144,6 +175,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
 
     // UI-REDESIGN START: document approval workflow routes
     Route::get('/workflow/inbox', [WorkflowController::class, 'inbox'])->name('workflow.inbox');
+    Route::post('/workflow/reminders', [WorkflowController::class, 'runReminders'])->name('workflow.reminders');
     // UI-REDESIGN END
 
     // ── Admin Panel ────────────────────────────────────────────────────────────
@@ -192,6 +224,15 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::post('/files/{file}/comments',      [DocumentCommentController::class, 'store'])->name('files.comments.store');
     Route::delete('/comments/{comment}',       [DocumentCommentController::class, 'destroy'])->name('files.comments.destroy');
     // UI-REDESIGN END
+    // UI-REDESIGN START: external document sharing management routes
+    Route::get('/external-links',              [ExternalDocumentLinkController::class, 'manage'])->name('external-links.manage');
+    Route::post('/files/{file}/external-links',[ExternalDocumentLinkController::class, 'store'])->name('files.external-links.store');
+    Route::delete('/external-links/{externalLink}', [ExternalDocumentLinkController::class, 'revoke'])->name('external-links.revoke');
+    // UI-REDESIGN END
+    // UI-REDESIGN START: document favorite web routes
+    Route::post('/files/{file}/favorite',       [FileController::class, 'favorite'])->name('files.favorite');
+    Route::delete('/files/{file}/favorite',     [FileController::class, 'unfavorite'])->name('files.favorite.destroy');
+    // UI-REDESIGN END
     Route::get('/files/{file}',                [FileController::class, 'show'])->name('files.show');
     Route::get('/files/{file}/edit',           [FileController::class, 'edit'])->name('files.edit');
     Route::put('/files/{file}',                [FileController::class, 'update'])->name('files.update');
@@ -204,6 +245,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::post('/files/{file}/approval/submit', [FileController::class, 'submitApproval'])->name('files.approval.submit');
     Route::post('/approvals/{approval}/approve', [FileController::class, 'approve'])->name('approvals.approve');
     Route::post('/approvals/{approval}/reject',  [FileController::class, 'reject'])->name('approvals.reject');
+    Route::post('/approvals/{approval}/revision', [FileController::class, 'requestRevision'])->name('approvals.revision');
     // UI-REDESIGN END
 
     // Search

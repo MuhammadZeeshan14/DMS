@@ -24,5 +24,13 @@ class WorkflowController extends Controller
 
         return view('workflow.inbox', compact('approvals', 'sidebarFolders'));
     }
+
+    public function runReminders(Request $request)
+    {
+        abort_unless($request->user()->hasPermission('approve_files') || $request->user()->isAdmin(), 403);
+        $result = $this->approvalService->sendDueRemindersAndEscalations($request->user());
+
+        return back()->with('success', "{$result['reminded']} reminder(s) sent; {$result['escalated']} overdue approval(s) escalated.");
+    }
     // UI-REDESIGN END
 }
