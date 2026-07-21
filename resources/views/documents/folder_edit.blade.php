@@ -18,6 +18,20 @@
                     <label class="form-label fw-semibold small">Folder name</label>
                     <input type="text" class="form-control" id="folder-name" value="{{ $folder->name }}" required maxlength="255">
                 </div>
+                {{-- UI-REDESIGN START: folder category assignment field --}}
+                <div class="mb-3">
+                    <label class="form-label fw-semibold small" for="folder-category">Category</label>
+                    <select class="form-select" id="folder-category">
+                        <option value="">No category</option>
+                        @foreach($categories as $category)
+                            <option value="{{ $category->id }}" {{ (int) $folder->category_id === (int) $category->id ? 'selected' : '' }}>
+                                {{ $category->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                    <p class="text-muted small mt-1 mb-0">Categories help organize folders without changing access permissions.</p>
+                </div>
+                {{-- UI-REDESIGN END --}}
                 @php
                     $visLabels = [
                         'private' => 'Only me (private)',
@@ -131,6 +145,8 @@ async function submitFolderEdit(e) {
     const body = { name: document.getElementById('folder-name').value.trim() };
     const vis = document.getElementById('folder-visibility');
     if (vis) body.visibility_scope = vis.value;
+    // UI-REDESIGN: persist folder category assignment from the editor
+    body.category_id = document.getElementById('folder-category')?.value || null;
     try {
         await api('PUT', '/folders/{{ $folder->id }}', body);
         const parentId = document.getElementById('folder-parent')?.value || null;

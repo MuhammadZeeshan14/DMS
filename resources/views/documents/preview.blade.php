@@ -37,6 +37,7 @@
     $latestApproval = $approvalHistory->first();
     $canSubmitApproval = auth()->user()->can('submitApproval', $file);
     $canApproveDocument = $pendingApproval && auth()->user()->can('approve', $file);
+    $isArchived = $metadataValues->get('status') === 'archived';
     // UI-REDESIGN END
 @endphp
 
@@ -69,6 +70,22 @@
                 <button type="button" class="btn btn-outline" data-action="share" data-file-id="{{ $file->id }}">
                     <i class="bi bi-people"></i> Share
                 </button>
+            @endcan
+            {{-- UI-REDESIGN END --}}
+            {{-- UI-REDESIGN START: document archive actions --}}
+            @can('archive', $file)
+                @if($isArchived)
+                    <form action="{{ route('files.archive.restore', $file->id) }}" method="POST">
+                        @csrf
+                        <button type="submit" class="btn btn-outline"><i class="bi bi-arrow-counterclockwise"></i> Restore</button>
+                    </form>
+                @else
+                    <form action="{{ route('files.archive', $file->id) }}" method="POST">
+                        @csrf
+                        <input type="hidden" name="reason" value="Archived from document preview.">
+                        <button type="submit" class="btn btn-outline"><i class="bi bi-archive"></i> Archive</button>
+                    </form>
+                @endif
             @endcan
             {{-- UI-REDESIGN END --}}
         </div>

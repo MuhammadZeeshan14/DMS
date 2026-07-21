@@ -726,6 +726,15 @@ function openNewFolderModal() {
               <option value="">— Root (no parent) —</option>
             </select>
           </div>
+          <!-- UI-REDESIGN START: new folder category selector -->
+          <div class="form-group" style="margin-bottom:14px">
+            <label class="form-label">Category</label>
+            <select class="form-control form-select" id="nf-category">
+              <option value="">No category</option>
+            </select>
+            <div style="font-size:11px;color:#6b7280;margin-top:6px;line-height:1.45">Optional taxonomy label for faster browsing and reporting.</div>
+          </div>
+          <!-- UI-REDESIGN END -->
           <div class="form-group" style="margin-bottom:20px" id="nf-visibility-wrap">
             <label class="form-label">Who can see this folder?</label>
             <select class="form-control form-select" id="nf-visibility"></select>
@@ -750,6 +759,14 @@ function openNewFolderModal() {
     sel.innerHTML = '<option value="">— Root (top level) —</option>';
     (data ?? []).forEach(f => sel.appendChild(new Option(f.name, f.id)));
   }).catch(() => {});
+  // UI-REDESIGN START: populate folder category dropdown
+  api('GET', '/dropdowns/categories').then(data => {
+    const sel = document.getElementById('nf-category');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">No category</option>';
+    (data ?? []).forEach(category => sel.appendChild(new Option(category.name, category.id)));
+  }).catch(() => {});
+  // UI-REDESIGN END
   setupNewFolderVisibilityField();
   openModal('new-folder-modal');
   setTimeout(() => document.getElementById('nf-name')?.focus(), 100);
@@ -758,12 +775,14 @@ function openNewFolderModal() {
 async function submitNewFolder() {
   const name = document.getElementById('nf-name')?.value.trim();
   const parent_id = document.getElementById('nf-parent')?.value || null;
+  // UI-REDESIGN: include category assignment in folder creation payload
+  const category_id = document.getElementById('nf-category')?.value || null;
   const visibility_scope = document.getElementById('nf-visibility')?.value ?? 'private';
   if (!name) { toast('Folder name is required', 'error'); return; }
   const btn = document.getElementById('nf-submit');
   btn.disabled = true; btn.innerHTML = '<span class="dms-spinner"></span> Creating…';
   try {
-    const res = await api('POST', '/folders', { name, parent_id, visibility_scope });
+    const res = await api('POST', '/folders', { name, parent_id, category_id, visibility_scope });
     toast(`✓ Folder "${res.data?.name}" created`);
     closeModal('new-folder-modal');
     setTimeout(() => window.location.reload(), 600);

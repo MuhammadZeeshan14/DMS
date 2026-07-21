@@ -3,14 +3,17 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use App\Models\Category;
 use App\Models\Employee;
 use App\Models\Folder;
 use App\Models\FolderFavorite;
+use App\Models\Organization;
 use App\Services\FolderManagementService;
 use App\Support\UserDataScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class FolderController extends Controller
 {
@@ -47,7 +50,8 @@ class FolderController extends Controller
     public function index(Request $request): JsonResponse
     {
         $folders = UserDataScope::folders($request->user())
-            ->with(['parent', 'createdBy'])
+            // UI-REDESIGN: expose folder category in list responses
+            ->with(['parent', 'createdBy', 'category'])
             ->withCount(['files', 'children'])
             ->withExists(['favorites as is_favorite' => fn ($query) => $query->where('employee_id', $request->user()->id)])
             ->when($request->has('parent_id'), fn ($q) => $q->where('parent_id', $request->parent_id))
@@ -72,6 +76,8 @@ class FolderController extends Controller
                     ->where('is_deleted', false)),
             ],
             'parent_id'        => 'nullable|exists:folders,id',
+            // UI-REDESIGN: folder category assignment validation
+            'category_id'      => 'nullable|exists:categories,id',
             'visibility_scope' => 'nullable|in:private,dept,company,all_org',
         ]);
 
@@ -81,6 +87,7 @@ class FolderController extends Controller
         }
 
         $user = $request->user();
+        $this->validateCategoryForUser($user, $d['category_id'] ?? null);
         $d['created_by']       = $user->id;
         $d['visibility_scope'] = UserDataScope::capVisibilityForUser(
             $user,
@@ -107,6 +114,7 @@ class FolderController extends Controller
 
         $folder->load([
             'parent',
+            'category',
             'children'  => fn ($q) => $q->notDeleted(),
             'createdBy',
             'permissions.employee:id,name,employee_code',
@@ -139,7 +147,12 @@ class FolderController extends Controller
             ->whereNotIn('id', $excludedIds)
             ->orderBy('name')
             ->get(['id', 'name', 'parent_id']);
-        $folder->load('permissions.employee:id,name,employee_code');
+        // UI-REDESIGN START: folder category editor data
+        $folder->load(['permissions.employee:id,name,employee_code', 'category']);
+        $categories = $this->categoryQueryFor($user)
+            ->orderBy('name')
+            ->get(['id', 'name', 'color', 'icon']);
+        // UI-REDESIGN END
 
         $sharingCandidates = Employee::active()
             ->where('id', '!=', $user->id)
@@ -150,7 +163,7 @@ class FolderController extends Controller
             ->orderBy('name')
             ->get(['id', 'name', 'employee_code']);
 
-        return view('documents.folder_edit', compact('folder', 'sidebarFolders', 'moveTargets', 'sharingCandidates'));
+        return view('documents.folder_edit', compact('folder', 'sidebarFolders', 'moveTargets', 'sharingCandidates', 'categories'));
         // UI-REDESIGN END
     }
 
@@ -166,8 +179,14 @@ class FolderController extends Controller
                     ->where('parent_id', $folder->parent_id)
                     ->where('is_deleted', false))->ignore($folder->id),
             ],
+            // UI-REDESIGN: folder category update validation
+            'category_id'      => 'sometimes|nullable|exists:categories,id',
             'visibility_scope' => 'sometimes|in:private,dept,company,all_org',
         ]);
+
+        if (array_key_exists('category_id', $data)) {
+            $this->validateCategoryForUser($request->user(), $data['category_id']);
+        }
 
         if (isset($data['visibility_scope'])) {
             $data['visibility_scope'] = UserDataScope::capVisibilityForUser(
@@ -311,6 +330,34 @@ class FolderController extends Controller
 
         return response()->json(['message' => 'Folder deleted.']);
     }
+
+    // UI-REDESIGN START: org-scoped folder category guard
+    private function categoryQueryFor(Employee $user)
+    {
+        return Category::query()->where('org_id', $this->organizationId($user));
+    }
+
+    private function validateCategoryForUser(Employee $user, mixed $categoryId): void
+    {
+        if (!$categoryId) {
+            return;
+        }
+
+        if (!$this->categoryQueryFor($user)->whereKey($categoryId)->exists()) {
+            throw ValidationException::withMessages([
+                'category_id' => 'The selected category is not available in your organization.',
+            ]);
+        }
+    }
+
+    private function organizationId(Employee $user): int
+    {
+        $user->loadMissing('subDepartment.department.office.company');
+
+        return (int) ($user->subDepartment?->department?->office?->company?->organization_id
+            ?? Organization::query()->value('id'));
+    }
+    // UI-REDESIGN END
 
     private function deleteRecursive(Folder $f): void
     {

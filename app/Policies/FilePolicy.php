@@ -68,4 +68,16 @@ class FilePolicy
         return $e->hasPermission('approve_files') && UserDataScope::canAccessFile($e, $f, 'view');
     }
     // UI-REDESIGN END
+
+    // UI-REDESIGN START: archive management abilities
+    public function archive(Employee $e, File $f): bool
+    {
+        return $e->hasPermission('delete_files') && UserDataScope::canAccessFile($e, $f, 'admin');
+    }
+
+    public function restoreArchive(Employee $e, File $f): bool
+    {
+        return $this->archive($e, $f);
+    }
+    // UI-REDESIGN END
 }

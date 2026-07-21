@@ -8,13 +8,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Folder extends Model {
     use SoftDeletes;
 
-    protected $fillable = ['parent_id','name','visibility_scope','created_by','is_deleted'];
+    // UI-REDESIGN: allow folder taxonomy assignment without changing existing folder contracts
+    protected $fillable = ['parent_id','name','category_id','visibility_scope','created_by','is_deleted'];
     protected $casts    = ['is_deleted' => 'boolean'];
 
     public function parent(): BelongsTo    { return $this->belongsTo(Folder::class,'parent_id'); }
     public function children(): HasMany    { return $this->hasMany(Folder::class,'parent_id'); }
     public function files(): HasMany       { return $this->hasMany(File::class); }
     public function createdBy(): BelongsTo { return $this->belongsTo(Employee::class,'created_by')->with(['subDepartment.department.office']); }
+    // UI-REDESIGN: folder category relationship
+    public function category(): BelongsTo  { return $this->belongsTo(Category::class); }
 
     // UI-REDESIGN START: folder access and favorite relationships
     public function permissions(): HasMany { return $this->hasMany(FolderPermission::class); }

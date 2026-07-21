@@ -69,6 +69,24 @@
        data-label="Recent Files">
         <i class="bi bi-clock-history icon"></i><span>Recent Files</span>
     </a>
+    {{-- UI-REDESIGN START: archive management navigation --}}
+    @if($user->hasPermission('view_files'))
+    <a href="{{ route('archive.index') }}"
+       class="sidebar-item {{ request()->routeIs('archive.*') ? 'active' : '' }}"
+       data-label="Archive">
+        <i class="bi bi-archive-fill icon"></i><span>Archive</span>
+    </a>
+    @endif
+    {{-- UI-REDESIGN END --}}
+    {{-- UI-REDESIGN START: reports and analytics navigation --}}
+    @if($user->hasPermission('view_files'))
+    <a href="{{ route('reports.index') }}"
+       class="sidebar-item {{ request()->routeIs('reports.*') ? 'active' : '' }}"
+       data-label="Reports">
+        <i class="bi bi-bar-chart-fill icon"></i><span>Reports</span>
+    </a>
+    @endif
+    {{-- UI-REDESIGN END --}}
     <a href="{{ route('activity.index') }}"
        class="sidebar-item {{ request()->routeIs('activity.index') ? 'active' : '' }}"
        data-label="My Activity">
@@ -101,6 +119,16 @@
     </a>
     @endif
 
+    {{-- UI-REDESIGN START: category management navigation --}}
+    @if($canFolders)
+    <a href="{{ route('categories.index') }}"
+       class="sidebar-item {{ request()->routeIs('categories.*') ? 'active' : '' }}"
+       data-label="Categories">
+        <i class="bi bi-tags-fill icon"></i><span>Categories</span>
+    </a>
+    @endif
+    {{-- UI-REDESIGN END --}}
+
     {{-- ── Admin section — HIDDEN from non-admin users ── --}}
     @if($isAdmin)
     <div class="sidebar-divider"></div>
@@ -132,6 +160,13 @@
        data-label="Activity Log">
         <i class="bi bi-activity icon"></i><span>Activity Log</span>
     </a>
+    {{-- UI-REDESIGN START: backup and restore navigation --}}
+    <a href="{{ route('admin.backups.index') }}"
+       class="sidebar-item {{ request()->routeIs('admin.backups.*') ? 'active' : '' }}"
+       data-label="Backups">
+        <i class="bi bi-database-fill-gear icon"></i><span>Backups</span>
+    </a>
+    {{-- UI-REDESIGN END --}}
     @endif
     {{-- END admin-only section --}}
 

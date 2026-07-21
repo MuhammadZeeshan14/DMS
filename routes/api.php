@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\Api\{AuthController, FileController, FolderController, OrganizationController, EmployeeController, NotificationController, SearchController};
+use App\Http\Controllers\Api\{ArchiveController, AuthController, BackupController, CategoryController, FileController, FolderController, OrganizationController, EmployeeController, NotificationController, ReportController, SearchController};
 use App\Support\UserDataScope;
 use Illuminate\Support\Facades\Route;
 
@@ -67,6 +67,15 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
                     'parent_id' => $f->parent_id,
                 ])
         ));
+        // UI-REDESIGN START: category dropdown data
+        Route::get('/categories', fn (\Illuminate\Http\Request $r) => response()->json(
+            \App\Models\Category::query()
+                ->where('org_id', (int) ($r->user()->loadMissing('subDepartment.department.office.company')->subDepartment?->department?->office?->company?->organization_id
+                    ?? \App\Models\Organization::query()->value('id')))
+                ->orderBy('name')
+                ->get(['id', 'name', 'color', 'icon'])
+        ));
+        // UI-REDESIGN END
         Route::get('/document-types',  fn() => response()->json(['Contract','Policy','Invoice','Report','Memo','HR Document','Legal','Finance','Other']));
     });
 
@@ -94,6 +103,15 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
         Route::put('/departments/{department}/sub-departments/{subDepartment}',         [OrganizationController::class,'updateSubDepartment']);
         Route::delete('/departments/{department}/sub-departments/{subDepartment}',      [OrganizationController::class,'destroySubDepartment']);
     });
+
+    // UI-REDESIGN START: backup and restore api endpoints
+    Route::middleware('permission:manage_organizations')->group(function () {
+        Route::get('/backups', [BackupController::class, 'index']);
+        Route::post('/backups', [BackupController::class, 'store']);
+        Route::get('/backups/{filename}/download', [BackupController::class, 'download']);
+        Route::post('/backups/restore', [BackupController::class, 'restore']);
+    });
+    // UI-REDESIGN END
 
     // Form 2 — Employees
     Route::get('/employees',            [EmployeeController::class,'index']);
@@ -131,6 +149,15 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
         // UI-REDESIGN: explicit folder permission route
         Route::put('/folders/{folder}/permissions', [FolderController::class,'updatePermissions']);
     });
+
+    // UI-REDESIGN START: category management api endpoints
+    Route::get('/categories', [CategoryController::class, 'index']);
+    Route::middleware('permission:manage_folders')->group(function () {
+        Route::post('/categories', [CategoryController::class, 'store']);
+        Route::put('/categories/{category}', [CategoryController::class, 'update']);
+        Route::delete('/categories/{category}', [CategoryController::class, 'destroy']);
+    });
+    // UI-REDESIGN END
 
     // Form 3 — Document Upload
     Route::middleware('permission:upload_files')->group(function () {
@@ -192,6 +219,16 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
 
     // Search (Basic + Advanced)
     Route::get('/search', [SearchController::class,'index']);
+
+    // UI-REDESIGN START: reports and analytics endpoint
+    Route::get('/reports', [ReportController::class, 'index']);
+    // UI-REDESIGN END
+
+    // UI-REDESIGN START: archive management endpoints
+    Route::get('/archive', [ArchiveController::class, 'index']);
+    Route::post('/files/{file}/archive', [ArchiveController::class, 'archive']);
+    Route::post('/files/{file}/restore-archive', [ArchiveController::class, 'restore']);
+    // UI-REDESIGN END
 
     // Saved Searches (FIXED: these routes were completely missing from the API)
     Route::post('/search/save',             [SearchController::class,'store']);

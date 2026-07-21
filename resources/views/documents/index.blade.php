@@ -84,6 +84,7 @@
                     <th>Sub-folders</th>
                     <th>Files</th>
                     {{-- UI-REDESIGN START: folder size and sharing summary columns --}}
+                    <th>Category</th>
                     <th>Size</th>
                     <th>Access</th>
                     {{-- UI-REDESIGN END --}}
@@ -107,6 +108,17 @@
                     </td>
                     <td><span class="text-muted small">{{ $folder->sub_folder_count }} sub-folder{{ $folder->sub_folder_count != 1 ? 's':'' }}</span></td>
                     <td><span class="text-muted small"><i class="bi bi-file me-1"></i>{{ $folder->total_files }}</span></td>
+                    {{-- UI-REDESIGN START: folder category badge --}}
+                    <td>
+                        @if($folder->category)
+                            <span class="badge bg-secondary bg-opacity-10 text-secondary">
+                                <i class="bi {{ $folder->category->icon ?: 'bi-tag' }} me-1" style="color:{{ $folder->category->color }}"></i>{{ $folder->category->name }}
+                            </span>
+                        @else
+                            <span class="text-muted small">Uncategorized</span>
+                        @endif
+                    </td>
+                    {{-- UI-REDESIGN END --}}
                     @php
                         $folderBytes = (int) $folder->total_size;
                         $folderSize = $folderBytes < 1024 ? $folderBytes.' B'

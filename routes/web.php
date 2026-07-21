@@ -10,8 +10,12 @@ use App\Http\Controllers\SearchController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ActivityLogController;
+use App\Http\Controllers\ArchiveController;
+use App\Http\Controllers\BackupController;
+use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\RegisterController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\WorkflowController;
 use App\Models\ActivityLog;
 
@@ -112,6 +116,26 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
     // UI-REDESIGN END
 
+    // UI-REDESIGN START: reports and analytics web routes
+    Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+    Route::get('/reports/export', [ReportController::class, 'export'])->name('reports.export');
+    // UI-REDESIGN END
+
+    // UI-REDESIGN START: archive management web routes
+    Route::get('/archive', [ArchiveController::class, 'index'])->name('archive.index');
+    Route::post('/files/{file}/archive', [ArchiveController::class, 'archive'])->name('files.archive');
+    Route::post('/files/{file}/restore-archive', [ArchiveController::class, 'restore'])->name('files.archive.restore');
+    // UI-REDESIGN END
+
+    // UI-REDESIGN START: category management web routes
+    Route::middleware('permission:manage_folders')->group(function () {
+        Route::get('/categories', [CategoryController::class, 'index'])->name('categories.index');
+        Route::post('/categories', [CategoryController::class, 'store'])->name('categories.store');
+        Route::put('/categories/{category}', [CategoryController::class, 'update'])->name('categories.update');
+        Route::delete('/categories/{category}', [CategoryController::class, 'destroy'])->name('categories.destroy');
+    });
+    // UI-REDESIGN END
+
     // UI-REDESIGN START: document approval workflow routes
     Route::get('/workflow/inbox', [WorkflowController::class, 'inbox'])->name('workflow.inbox');
     // UI-REDESIGN END
@@ -138,6 +162,12 @@ Route::middleware(['auth:sanctum'])->group(function () {
         Route::post('/offices/{office}/departments',                  [AdminController::class, 'storeDepartment'])->name('admin.departments.store');
         Route::post('/departments/{dept}/sub-departments',            [AdminController::class, 'storeSubDepartment'])->name('admin.subdepartments.store');
         Route::delete('/organizations/{org}',                         [AdminController::class, 'destroyOrganization'])->name('admin.organizations.destroy');
+        // UI-REDESIGN START: backup and restore web routes
+        Route::get('/backups',                                         [BackupController::class, 'index'])->name('admin.backups.index');
+        Route::post('/backups',                                        [BackupController::class, 'store'])->name('admin.backups.store');
+        Route::get('/backups/{filename}/download',                     [BackupController::class, 'download'])->name('admin.backups.download');
+        Route::post('/backups/restore',                                [BackupController::class, 'restore'])->name('admin.backups.restore');
+        // UI-REDESIGN END
     });
 
     // Documents / Folders

@@ -30,6 +30,14 @@ return new class extends Migration
      */
     public function down(): void
     {
+        // UI-REDESIGN START: category rollback safety
+        if (Schema::hasColumn('folders', 'category_id')) {
+            Schema::table('folders', function (Blueprint $table) {
+                $table->dropForeign(['category_id']);
+                $table->dropColumn('category_id');
+            });
+        }
         Schema::dropIfExists('categories');
+        // UI-REDESIGN END
     }
 };

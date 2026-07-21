@@ -17,6 +17,8 @@ class DocumentController extends Controller
         $user = Auth::user();
 
         $folders = UserDataScope::rootFolders($user)
+            // UI-REDESIGN: load folder categories for document library badges
+            ->with('category')
             ->withCount(['children as sub_folder_count' => fn ($q) => $q->where('is_deleted', false)])
             ->get()
             ->map(function ($folder) use ($user) {

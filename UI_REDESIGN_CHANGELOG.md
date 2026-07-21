@@ -251,6 +251,77 @@ This increment completes in-app notifications only. It does not implement outbou
 | `app/Http/Controllers/Api/FileController.php` | Sharing notifications | Emits recipient notifications when document permissions are granted/synced. | document sharing notifications |
 | `tests/Feature/NotificationCenterTest.php` | Regression coverage | Covers approval-request notifications, decision notifications, sharing notifications, unread counts, mark-read/all-read and center rendering. | notification center regression coverage |
 
+## SRS feature completion 9: reports and analytics
+
+This increment completes Reports & Analytics only. It does not implement backup/restore, archive management, category administration, outbound notifications, or help/user-guide behavior.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `app/Services/ReportAnalyticsService.php` | Analytics data | Adds scoped report aggregation for summary KPIs, document type/status/classification breakdowns, upload/activity trends, top contributors and CSV export rows. Uses existing `UserDataScope` so results remain permission-aware. | scoped reports and analytics service |
+| `app/Http/Controllers/ReportController.php` | Web reports | Adds the reports dashboard and CSV export actions for users with `view_files`. | reports dashboard web actions |
+| `app/Http/Controllers/Api/ReportController.php` | Reports API | Adds a JSON reports endpoint for the same scoped analytics payload. | reports dashboard API |
+| `routes/web.php` | Reports routes | Adds `/reports` and `/reports/export` under existing authenticated web middleware. | reports and analytics web routes |
+| `routes/api.php` | Reports API route | Adds `/api/v1/reports` under existing Sanctum/active employee middleware. | reports and analytics endpoint |
+| `resources/views/layouts/app.blade.php` | Navigation | Adds permission-aware Reports navigation. | reports and analytics navigation |
+| `resources/views/reports/index.blade.php` | Reports dashboard UI | Adds enterprise analytics panels, date filters, CSV export action, KPI cards, trend bars, breakdown bars and contributor table. | reports and analytics dashboard view |
+| `resources/css/dms.css` | Reports presentation | Adds responsive, theme-aware report filter, KPI, chart, breakdown and table styling. | reports and analytics screens |
+| `tests/Feature/ReportsAnalyticsTest.php` | Regression coverage | Covers scoped API analytics, admin/global visibility, web rendering and CSV export content filtering. | reports and analytics regression coverage |
+
+## SRS feature completion 10: archive management
+
+This increment completes Archive Management only. It does not implement backup/restore, category administration, outbound notifications, reports beyond the existing analytics module, or help/user-guide behavior.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `app/Services/ArchiveManagementService.php` | Archive workflow | Adds reversible archive/restore behavior using existing metadata status values, preserving file binaries, versions, permissions and soft-delete state while refreshing search indexing. | reversible document archive service |
+| `app/Policies/FilePolicy.php` | Authorization | Adds archive/restore abilities based on existing `delete_files` plus admin-level file access. | archive management abilities |
+| `app/Http/Controllers/ArchiveController.php` | Web archive actions | Adds archive listing, archive, and restore web actions. | archive management web actions |
+| `app/Http/Controllers/Api/ArchiveController.php` | Archive API | Adds archived document listing, archive, and restore JSON endpoints. | archive management API |
+| `routes/web.php` | Archive web routes | Adds `/archive`, `/files/{file}/archive`, and `/files/{file}/restore-archive` under existing authenticated web middleware. | archive management web routes |
+| `routes/api.php` | Archive API routes | Adds `/api/v1/archive`, archive, and restore endpoints under existing Sanctum/active employee middleware. | archive management endpoints |
+| `resources/views/layouts/app.blade.php` | Navigation | Adds permission-aware Archive navigation. | archive management navigation |
+| `resources/views/documents/preview.blade.php` | Document actions | Adds archive/restore actions to the document preview for authorized users. | document archive actions |
+| `resources/views/archive/index.blade.php` | Archive UI | Adds an enterprise archive management page with archived metadata and restore controls. | archive management view |
+| `resources/css/dms.css` | Archive presentation | Adds responsive, theme-aware archived document list styling. | archive management screens |
+| `tests/Feature/ArchiveManagementTest.php` | Regression coverage | Covers archive/restore metadata behavior, non-destructive storage state, archive listing, activity logging and view rendering. | archive management regression coverage |
+
+## SRS feature completion 11: category management
+
+This increment completes Category Management only. It does not change document metadata categories, approval workflow, backup/restore, or help/user-guide behavior.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `app/Models/Category.php` | Category domain | Fixes the category-to-folder relationship to use `folders.category_id` and adds the owning organization relationship. | org-scoped category relationships |
+| `app/Models/Folder.php` | Folder taxonomy | Allows optional `category_id` assignment and adds the folder-to-category relationship without changing folder route or permission contracts. | allow folder taxonomy assignment without changing existing folder contracts; folder category relationship |
+| `database/migrations/2026_04_25_151515_create_categories_table.php` | Schema rollback | Drops the folder foreign key/column before dropping categories so rollback order is safe. | category rollback safety |
+| `app/Http/Controllers/CategoryController.php` | Web category management | Adds permission-aware create, list, update and delete actions scoped to the signed-in user's organization. Prevents deleting categories still used by active folders. | category management web workflow |
+| `app/Http/Controllers/Api/CategoryController.php` | Category API | Adds JSON list/create/update/delete endpoints with org scoping, validation, activity logging and in-use delete protection. | category management api workflow |
+| `app/Http/Controllers/Api/FolderController.php` | Folder API integration | Loads category data in folder responses, validates optional `category_id` on create/update, and supplies categories to the folder editor. | expose folder category in list responses; folder category assignment validation; folder category editor data; folder category update validation; org-scoped folder category guard |
+| `app/Http/Controllers/DocumentController.php` | Document library | Eager-loads folder categories so the document library can show category badges without N+1 lookups. | load folder categories for document library badges |
+| `routes/web.php` | Category web routes | Adds `/categories` management routes under existing authenticated and `manage_folders` middleware. | category management web routes |
+| `routes/api.php` | Category API routes/dropdowns | Adds `/api/v1/categories` CRUD endpoints and `/api/v1/dropdowns/categories` for folder forms. | category dropdown data; category management api endpoints |
+| `resources/views/layouts/app.blade.php` | Navigation | Adds a permission-aware Categories navigation item for users who can manage folders. | category management navigation |
+| `resources/views/categories/index.blade.php` | Category UI | Adds a management page with create form, category table, inline edit forms, folder counts, empty state and delete protection affordances. | category management page |
+| `resources/views/documents/index.blade.php` | Document library UI | Adds category badges to the folder table while preserving existing folder actions. | folder category badge |
+| `resources/views/documents/folder_edit.blade.php` | Folder editor UI | Adds category assignment to the folder editor and sends it through the existing folder update JavaScript flow. | folder category assignment field; persist folder category assignment from the editor |
+| `resources/js/dms.js` | New folder modal | Adds optional category loading and submission to the existing vanilla-JS folder creation modal. | new folder category selector; populate folder category dropdown; include category assignment in folder creation payload |
+| `tests/Feature/CategoryManagementTest.php` | Regression coverage | Covers category CRUD, folder assignment/update, in-use delete protection and web page rendering. | category management regression coverage |
+
+## SRS feature completion 12: backup and restore management
+
+This increment completes Backup & Restore Management as an admin-only workflow. Backup creation captures database rows, stored files and a manifest; restore uploads are validated by default, and destructive restore application requires an explicit confirmation phrase.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `app/Services/BackupManagementService.php` | Backup/restore domain | Adds portable ZIP backup creation, backup listing metadata, secure filename download lookup, restore package validation, and confirmation-gated restore application for database/storage snapshots. | safe backup package creation; restore package verification and guarded application |
+| `app/Http/Controllers/BackupController.php` | Web backup management | Adds admin-only backup list, create, download and validate/apply restore actions. | backup and restore web actions |
+| `app/Http/Controllers/Api/BackupController.php` | Backup API | Adds JSON backup list/create/restore endpoints plus backup download under existing admin-level authorization. | backup and restore api workflow |
+| `routes/web.php` | Backup web routes | Adds `/admin/backups`, create, download and restore routes inside the existing admin route group. | backup and restore web routes |
+| `routes/api.php` | Backup API routes | Adds `/api/v1/backups` list/create/download/restore under existing `manage_organizations` middleware. | backup and restore api endpoints |
+| `resources/views/layouts/app.blade.php` | Navigation | Adds an admin-only Backups navigation item. | backup and restore navigation |
+| `resources/views/admin/backups.blade.php` | Backup UI | Adds an enterprise backup management page with create action, backup package table, download actions and restore validation/application form. | backup and restore management page |
+| `tests/Feature/BackupManagementTest.php` | Regression coverage | Covers backup package creation/list/download, restore validation, confirmation-gated apply protection and admin page rendering. | backup and restore regression coverage |
+
 ## Verification coverage
 
 - `tests/Feature/UiRenderingTest.php` verifies the themed guest shell on sign-in and password-recovery routes (`guest shell rendering regression coverage`).
