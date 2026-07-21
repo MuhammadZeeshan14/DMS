@@ -10,6 +10,7 @@ use App\Http\Controllers\SearchController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ActivityLogController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\RegisterController;
 use App\Http\Controllers\WorkflowController;
 use App\Models\ActivityLog;
@@ -104,6 +105,12 @@ Route::middleware(['auth:sanctum'])->group(function () {
 
     // ── Activity log (users see own; admins see all via same controller) ───────
     Route::get('/activity', [ActivityLogController::class, 'index'])->name('activity.index');
+
+    // UI-REDESIGN START: notification center web routes
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('notifications.read');
+    // UI-REDESIGN END
 
     // UI-REDESIGN START: document approval workflow routes
     Route::get('/workflow/inbox', [WorkflowController::class, 'inbox'])->name('workflow.inbox');

@@ -5,7 +5,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\{UploadBatchRequest, UploadFileRequest};
 use App\Jobs\AutoIndexJob;
 use App\Models\{ActivityLog, BulkUploadBatch, BulkUploadItem, CustomFieldValue, DocumentApproval, DocumentPermission, File, Folder};
-use App\Services\{CheckInOutService, DocumentApprovalService, DocumentSharingService, DocumentTextExtractionService, FileMetadataService, FileUploadService};
+use App\Services\{CheckInOutService, DocumentApprovalService, DocumentSharingService, DocumentTextExtractionService, FileMetadataService, FileUploadService, NotificationService};
 use App\Support\UserDataScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,7 +20,8 @@ class FileController extends Controller
         private FileMetadataService $metadataService,
         private DocumentTextExtractionService $textExtractionService,
         private DocumentSharingService $sharingService,
-        private DocumentApprovalService $approvalService
+        private DocumentApprovalService $approvalService,
+        private NotificationService $notifications
     ) {}
 
     // UI-REDESIGN START: complete single, ZIP, multiple, and folder upload API
@@ -312,6 +313,17 @@ class FileController extends Controller
             $this->sharingService->grant($file, $v['permissions'], $request->user()->id);
         }
         ActivityLog::record('share', $file, ['mode' => $mode, 'recipients' => count($v['permissions'])]);
+        // UI-REDESIGN START: document sharing notifications
+        $this->notifications->createForMany(
+            collect($v['permissions'])->pluck('employee_id'),
+            'document_shared',
+            'Document shared with you',
+            "{$file->name} is now available to you.",
+            route('files.show', $file->id),
+            ['file_id' => $file->id, 'mode' => $mode],
+            $request->user()->id
+        );
+        // UI-REDESIGN END
 
         $file = $file->fresh(['folder', 'uploadedBy', 'metadata', 'permissions.employee']);
         return response()->json([

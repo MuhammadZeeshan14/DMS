@@ -229,6 +229,28 @@ This increment completes the document approval workflow only. It does not implem
 | `resources/css/dms.css` | Workflow presentation | Adds responsive, theme-aware approval panel and inbox card styling. | document approval workflow screens |
 | `tests/Feature/DocumentApprovalWorkflowTest.php` | Regression coverage | Covers submission, scoped inbox visibility, approve/reject decisions, metadata status synchronization and web rendering. | document approval workflow regression coverage |
 
+## SRS feature completion 8: notifications and notification center
+
+This increment completes in-app notifications only. It does not implement outbound email/SMS/push delivery, reports, backup/restore, archive management, or help/user-guide behavior.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `database/migrations/2026_07_20_000004_create_dms_notifications_table.php` | Notification persistence | Adds per-employee in-app notifications with type, title, body, action URL, structured data and read state. | in-app notification records |
+| `app/Models/DmsNotification.php` | Notification domain | Adds the notification model and employee relationship target. | in-app notification model |
+| `app/Models/Employee.php` | Notification relationships | Adds the employee-to-notifications relationship. | employee notification relationships |
+| `app/Services/NotificationService.php` | Notification delivery | Centralizes notification creation, fan-out, unread counts, pagination and mark-read operations. | in-app notification delivery service |
+| `app/Http/Controllers/NotificationController.php` | Web notification center | Adds notification center rendering and mark-read/all-read web actions. | notification center web actions |
+| `app/Http/Controllers/Api/NotificationController.php` | Notification API | Adds notification list, unread count, mark-read and mark-all-read endpoints with scoped ownership checks. | notification center API |
+| `routes/web.php` | Notification web routes | Adds `/notifications`, `/notifications/read-all` and per-notification read routes inside existing auth middleware. | notification center web routes |
+| `routes/api.php` | Notification API routes | Adds `/api/v1/notifications`, unread count, mark-read and mark-all-read endpoints inside existing Sanctum/active employee middleware. | notification center endpoints |
+| `resources/views/notifications/index.blade.php` | Notification center UI | Adds the enterprise notification center with unread state, action links, mark-read controls and pagination. | notification center view |
+| `resources/views/layouts/app.blade.php` | Navigation and topbar | Adds notification navigation and a topbar unread badge without changing existing search/theme/upload controls. | notification center navigation; notification unread badge |
+| `resources/js/dms.js` | Notification interaction | Fetches unread counts and updates sidebar/topbar notification badges. | notification unread badge |
+| `resources/css/dms.css` | Notification presentation | Adds themed notification badge, center, list item, unread and responsive styles. | notification badge affordances; notification center screens |
+| `app/Services/DocumentApprovalService.php` | Workflow notifications | Emits notifications to assigned/eligible reviewers when approval is requested and to requesters when approval is decided. | approval workflow notifications; approval decision notifications |
+| `app/Http/Controllers/Api/FileController.php` | Sharing notifications | Emits recipient notifications when document permissions are granted/synced. | document sharing notifications |
+| `tests/Feature/NotificationCenterTest.php` | Regression coverage | Covers approval-request notifications, decision notifications, sharing notifications, unread counts, mark-read/all-read and center rendering. | notification center regression coverage |
+
 ## Verification coverage
 
 - `tests/Feature/UiRenderingTest.php` verifies the themed guest shell on sign-in and password-recovery routes (`guest shell rendering regression coverage`).

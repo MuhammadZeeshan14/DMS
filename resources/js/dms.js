@@ -1524,6 +1524,23 @@ document.addEventListener('keydown', (e) => {
 /* ─────────────────────────────────────────────────────────────
    21.  FOLDER SEARCH — filter folder dropdown as user types
 ───────────────────────────────────────────────────────────── */
+// UI-REDESIGN START: notification unread badge
+(function initNotificationBadge() {
+  const topbarBadge = document.getElementById('notification-badge');
+  const sidebarBadge = document.getElementById('notification-sidebar-badge');
+  if (!topbarBadge && !sidebarBadge) return;
+
+  api('GET', '/notifications/unread-count').then(data => {
+    const count = Number(data?.count ?? 0);
+    [topbarBadge, sidebarBadge].forEach(badge => {
+      if (!badge) return;
+      badge.textContent = count > 99 ? '99+' : String(count);
+      badge.classList.toggle('d-none', count <= 0);
+    });
+  }).catch(() => {});
+})();
+// UI-REDESIGN END
+
 (function initFolderSearch() {
   // This runs after the upload modal is opened and folders are loaded
   // We inject a search box above the folder dropdown

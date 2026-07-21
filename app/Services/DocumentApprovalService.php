@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 
 class DocumentApprovalService
 {
+    public function __construct(private NotificationService $notifications) {}
+
     // UI-REDESIGN START: document approval workflow service
     public function pendingFor(Employee $employee): Collection
     {
@@ -53,6 +55,21 @@ class DocumentApprovalService
                 'assigned_to' => $assignedTo,
             ]);
 
+            // UI-REDESIGN START: approval workflow notifications
+            $reviewers = $assignedTo
+                ? Employee::whereKey($assignedTo)->get()
+                : Employee::active()->whereHas('permissions', fn ($permission) => $permission->where('permission_name', 'approve_files'))->get();
+            $this->notifications->createForMany(
+                $reviewers,
+                'approval_requested',
+                'Document approval requested',
+                "{$file->name} was submitted for review by {$requester->name}.",
+                route('files.show', $file->id),
+                ['file_id' => $file->id, 'approval_id' => $approval->id],
+                $requester->id
+            );
+            // UI-REDESIGN END
+
             return $approval->load(['file.folder', 'file.uploadedBy', 'requester', 'assignee']);
         });
     }
@@ -88,6 +105,17 @@ class DocumentApprovalService
                 'approval_id' => $approval->id,
                 'notes' => $notes,
             ]);
+
+            // UI-REDESIGN START: approval decision notifications
+            $this->notifications->createFor(
+                $approval->requested_by,
+                'approval_decided',
+                $status === 'approved' ? 'Document approved' : 'Document rejected',
+                "{$file->name} was {$status} by {$reviewer->name}.",
+                route('files.show', $file->id),
+                ['file_id' => $file->id, 'approval_id' => $approval->id, 'status' => $status]
+            );
+            // UI-REDESIGN END
 
             return $approval->fresh(['file.folder', 'file.uploadedBy', 'requester', 'assignee', 'decisionMaker']);
         });

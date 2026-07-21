@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\Api\{AuthController, FileController, FolderController, OrganizationController, EmployeeController, SearchController};
+use App\Http\Controllers\Api\{AuthController, FileController, FolderController, OrganizationController, EmployeeController, NotificationController, SearchController};
 use App\Support\UserDataScope;
 use Illuminate\Support\Facades\Route;
 
@@ -197,5 +197,12 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
     Route::post('/search/save',             [SearchController::class,'store']);
     Route::get('/search/saved',             [SearchController::class,'saved']);
     Route::delete('/search/saved/{id}',     [SearchController::class,'destroy']);
+
+    // UI-REDESIGN START: notification center endpoints
+    Route::get('/notifications', [NotificationController::class, 'index']);
+    Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead']);
+    // UI-REDESIGN END
 
 });

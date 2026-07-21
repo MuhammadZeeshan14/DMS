@@ -77,6 +77,13 @@ class Employee extends Authenticatable
     }
     // UI-REDESIGN END
 
+    // UI-REDESIGN START: employee notification relationships
+    public function dmsNotifications(): HasMany
+    {
+        return $this->hasMany(DmsNotification::class);
+    }
+    // UI-REDESIGN END
+
     public function createdFolders(): HasMany
     {
         return $this->hasMany(Folder::class, 'created_by');

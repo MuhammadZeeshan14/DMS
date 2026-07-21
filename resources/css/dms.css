@@ -1298,6 +1298,31 @@ body.sidebar-collapsed .main {
     padding: 5px 12px;
     font-size: 12px;
 }
+/* UI-REDESIGN START: notification badge affordances */
+.notification-topbar-link {
+    position: relative;
+    text-decoration: none;
+}
+
+.notification-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    display: inline-flex;
+    min-width: 17px;
+    height: 17px;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid var(--surface-raised, #fff);
+    border-radius: 999px;
+    color: #fff;
+    background: var(--danger, #ef4444);
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 1;
+}
+/* UI-REDESIGN END */
+
 /* UI-REDESIGN START: enterprise design tokens and whole-application visual system */
 :root,
 html[data-theme="light"] {
@@ -2036,6 +2061,86 @@ html[data-theme="dark"] .border-bottom { border-color: var(--border) !important;
 
     .workflow-approval-actions {
         width: 100%;
+    }
+}
+/* UI-REDESIGN END */
+
+/* UI-REDESIGN START: notification center screens */
+.notification-center-panel {
+    display: grid;
+    gap: 12px;
+}
+
+.notification-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface-raised);
+}
+
+.notification-item.is-unread {
+    border-color: color-mix(in srgb, var(--primary) 34%, var(--border));
+    background: color-mix(in srgb, var(--primary-light, #eef2ff) 55%, var(--surface-raised));
+}
+
+.notification-icon {
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    border-radius: 13px;
+    color: var(--primary);
+    background: var(--primary-light, #eef2ff);
+}
+
+.notification-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.notification-title-row h3 {
+    margin: 0;
+    color: var(--text-strong);
+    font-size: 15px;
+}
+
+.notification-content p {
+    margin: 4px 0 0;
+    color: var(--text-body);
+    font-size: 13px;
+}
+
+.notification-meta {
+    margin-top: 5px;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.notification-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.notification-pagination {
+    margin-top: 8px;
+}
+
+@media (max-width: 768px) {
+    .notification-item {
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .notification-actions {
+        grid-column: 1 / -1;
+        justify-content: flex-start;
     }
 }
 /* UI-REDESIGN END */

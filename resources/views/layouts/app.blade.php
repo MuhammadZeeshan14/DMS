@@ -74,6 +74,14 @@
        data-label="My Activity">
         <i class="bi bi-clock-history icon"></i><span>My Activity</span>
     </a>
+    {{-- UI-REDESIGN START: notification center navigation --}}
+    <a href="{{ route('notifications.index') }}"
+       class="sidebar-item {{ request()->routeIs('notifications.*') ? 'active' : '' }}"
+       data-label="Notifications">
+        <i class="bi bi-bell-fill icon"></i><span>Notifications</span>
+        <span class="sidebar-badge d-none" id="notification-sidebar-badge">0</span>
+    </a>
+    {{-- UI-REDESIGN END --}}
     {{-- UI-REDESIGN START: document approval inbox navigation --}}
     @if($user->hasPermission('approve_files') || $isAdmin)
     <a href="{{ route('workflow.inbox') }}"
@@ -257,6 +265,12 @@
                        value="{{ request('q') }}" autocomplete="off">
             </form>
             {{-- UI-REDESIGN START: persistent theme switcher --}}
+            {{-- UI-REDESIGN START: notification unread badge --}}
+            <a href="{{ route('notifications.index') }}" class="topbar-icon-btn notification-topbar-link" aria-label="Open notifications">
+                <i class="bi bi-bell"></i>
+                <span class="notification-badge d-none" id="notification-badge">0</span>
+            </a>
+            {{-- UI-REDESIGN END --}}
             <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle color theme" aria-pressed="false">
                 <i class="bi bi-moon-stars"></i>
             </button>
