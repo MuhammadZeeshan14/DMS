@@ -2,6 +2,7 @@
 namespace App\Jobs;
 
 use App\Models\File;
+use App\Services\DocumentTextExtractionService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -44,7 +45,8 @@ class VirusScanJob implements ShouldQueue
 
             if ($status === 'clean') {
                 if (config('queue.default') === 'sync') {
-                    (new MetadataExtractorJob($this->file))->handle();
+                    // UI-REDESIGN: sync queue still resolves the shared OCR extractor through the container
+                    app(DocumentTextExtractionService::class)->extract($this->file);
                 } else {
                     MetadataExtractorJob::dispatch($this->file)->onQueue('metadata');
                 }

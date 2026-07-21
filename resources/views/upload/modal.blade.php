@@ -218,6 +218,10 @@
                                 <select class="form-control form-select" id="upload-status" name="status">
                                     <option value="active">Active</option>
                                     <option value="draft">Draft</option>
+                                    {{-- UI-REDESIGN: upload status options include workflow states --}}
+                                    <option value="pending_approval">Pending approval</option>
+                                    <option value="approved">Approved</option>
+                                    <option value="rejected">Rejected</option>
                                     <option value="superseded">Superseded</option>
                                 </select>
                             </div>

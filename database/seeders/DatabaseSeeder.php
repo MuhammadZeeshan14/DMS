@@ -24,6 +24,8 @@ class RolesPermissionsSeeder extends Seeder
             ['permission_name'=>'upload_files',         'description'=>'Upload new documents'],
             ['permission_name'=>'edit_files',           'description'=>'Update file metadata'],
             ['permission_name'=>'delete_files',         'description'=>'Soft-delete files'],
+            // UI-REDESIGN: document approval workflow permission
+            ['permission_name'=>'approve_files',        'description'=>'Review, approve, and reject submitted documents'],
             ['permission_name'=>'manage_permissions',   'description'=>'Assign document access to employees'],
             ['permission_name'=>'manage_folders',       'description'=>'Create, rename, and move folders'],
             ['permission_name'=>'manage_employees',     'description'=>'Create, update, and deactivate employees'],

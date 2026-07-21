@@ -59,6 +59,9 @@ class File extends Model {
     public function metadata(): HasMany      { return $this->hasMany(FileMetadata::class); }
     public function customFieldValues(): HasMany { return $this->hasMany(CustomFieldValue::class, 'file_id'); }
     public function permissions(): HasMany   { return $this->hasMany(DocumentPermission::class); }
+    // UI-REDESIGN START: document approval workflow relationships
+    public function approvals(): HasMany     { return $this->hasMany(DocumentApproval::class); }
+    // UI-REDESIGN END
 
     // UI-REDESIGN START: SRS metadata bridge
     public function getAttribute($key): mixed {
@@ -93,15 +96,34 @@ class File extends Model {
         return ($h[$p->permission] ?? 0) >= ($h[$level] ?? 1);
     }
     public function getVersionHistory(): \Illuminate\Support\Collection {
-        $versions = collect([$this]);
-        $cur      = $this;
-        while ($cur->parent_file_id) {
-            $cur = static::withTrashed()->find($cur->parent_file_id);
-            if (!$cur) break;
-            $versions->push($cur);
+        // UI-REDESIGN START: complete version chain traversal
+        $root = $this;
+        while ($root->parent_file_id) {
+            $parent = static::withTrashed()->find($root->parent_file_id);
+            if (!$parent) break;
+            $root = $parent;
         }
+
+        $versions = collect();
+        $stack = [$root];
+        while ($stack) {
+            $current = array_pop($stack);
+            if (!$current || $versions->contains('id', $current->id)) continue;
+            $versions->push($current);
+            foreach (static::withTrashed()->where('parent_file_id', $current->id)->get() as $child) {
+                $stack[] = $child;
+            }
+        }
+
         return $versions->sortBy('version')->values();
+        // UI-REDESIGN END
     }
+    // UI-REDESIGN START: document approval workflow helpers
+    public function pendingApproval(): ?DocumentApproval {
+        $approvals = $this->relationLoaded('approvals') ? $this->approvals : $this->approvals()->latest('requested_at')->get();
+        return $approvals->firstWhere('status', 'pending');
+    }
+    // UI-REDESIGN END
     public function getFileSizeFormattedAttribute(): string {
         $b = $this->file_size;
         if ($b < 1024)      return $b . ' B';

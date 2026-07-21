@@ -11,6 +11,7 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\RegisterController;
+use App\Http\Controllers\WorkflowController;
 use App\Models\ActivityLog;
 
 // Root - redirect based on auth state
@@ -104,6 +105,10 @@ Route::middleware(['auth:sanctum'])->group(function () {
     // ── Activity log (users see own; admins see all via same controller) ───────
     Route::get('/activity', [ActivityLogController::class, 'index'])->name('activity.index');
 
+    // UI-REDESIGN START: document approval workflow routes
+    Route::get('/workflow/inbox', [WorkflowController::class, 'inbox'])->name('workflow.inbox');
+    // UI-REDESIGN END
+
     // ── Admin Panel ────────────────────────────────────────────────────────────
     Route::middleware(['admin'])->prefix('admin')->group(function () {
         Route::get('/employees/create',                               [AdminController::class, 'createEmployee'])->name('admin.employees.create');
@@ -147,6 +152,11 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::delete('/files/{file}',             [FileController::class, 'destroy'])->name('files.destroy');
     Route::post('/files/{file}/checkout',      [FileController::class, 'checkout'])->name('files.checkout');
     Route::post('/files/{file}/checkin',       [FileController::class, 'checkin'])->name('files.checkin');
+    // UI-REDESIGN START: web document approval workflow routes
+    Route::post('/files/{file}/approval/submit', [FileController::class, 'submitApproval'])->name('files.approval.submit');
+    Route::post('/approvals/{approval}/approve', [FileController::class, 'approve'])->name('approvals.approve');
+    Route::post('/approvals/{approval}/reject',  [FileController::class, 'reject'])->name('approvals.reject');
+    // UI-REDESIGN END
 
     // Search
     Route::get('/search',                      [SearchController::class, 'basic'])->name('search.basic');

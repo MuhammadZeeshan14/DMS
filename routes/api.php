@@ -143,11 +143,25 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
         // UI-REDESIGN END
     });
     Route::get('/files',                         [FileController::class,'index']);
+    // UI-REDESIGN: document approval inbox endpoint
+    Route::get('/workflows/approvals',           [FileController::class,'approvalInbox']);
     Route::get('/files/{file}',                  [FileController::class,'show']);
     Route::get('/files/{file}/download',         [FileController::class,'download']);
     Route::get('/files/{file}/versions',         [FileController::class,'versions']);
     Route::middleware('permission:edit_files')->group(function () {
         Route::patch('/files/{file}/metadata',   [FileController::class,'updateMetadata']);
+        // UI-REDESIGN: OCR retry endpoint preserves existing file permissions
+        Route::post('/files/{file}/ocr/reprocess', [FileController::class,'reprocessOcr']);
+        // UI-REDESIGN: version rollback endpoint preserves existing edit permissions
+        Route::post('/files/{file}/rollback', [FileController::class,'rollback']);
+        // UI-REDESIGN: document approval submission endpoint preserves existing edit permissions
+        Route::post('/files/{file}/approval/submit', [FileController::class,'submitApproval']);
+    });
+    Route::middleware('permission:approve_files')->group(function () {
+        // UI-REDESIGN START: document approval decision endpoints
+        Route::post('/approvals/{approval}/approve', [FileController::class,'approve']);
+        Route::post('/approvals/{approval}/reject',  [FileController::class,'reject']);
+        // UI-REDESIGN END
     });
     Route::middleware('permission:manage_permissions')->group(function () {
         Route::post('/files/{file}/permissions', [FileController::class,'updatePermissions']);

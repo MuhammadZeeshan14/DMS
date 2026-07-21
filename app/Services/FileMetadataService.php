@@ -22,7 +22,7 @@ class FileMetadataService
         'subcategory'      => ['label' => 'Subcategory', 'type' => 'text'],
         'author'           => ['label' => 'Author', 'type' => 'text'],
         'owner'            => ['label' => 'Owner', 'type' => 'text'],
-        'status'           => ['label' => 'Status', 'type' => 'select', 'options' => ['draft', 'active', 'approved', 'archived', 'obsolete']],
+        'status'           => ['label' => 'Status', 'type' => 'select', 'options' => ['draft', 'active', 'pending_approval', 'approved', 'rejected', 'archived', 'obsolete', 'superseded']],
         'classification'   => ['label' => 'Classification', 'type' => 'select', 'options' => ['public', 'internal', 'confidential', 'restricted']],
         'confidentiality'  => ['label' => 'Confidentiality', 'type' => 'select', 'options' => ['public', 'internal', 'confidential']],
         'effective_date'   => ['label' => 'Effective Date', 'type' => 'date'],

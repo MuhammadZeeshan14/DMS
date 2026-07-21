@@ -2,16 +2,21 @@
 namespace App\Services;
 
 use App\Jobs\{AutoIndexJob, VirusScanJob};
-use App\Models\{CustomFieldValue, DocumentPermission, File, Folder};
+use App\Models\{CustomFieldValue, File, Folder};
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\{DB, Storage};
 use Illuminate\Support\Str;
-use Symfony\Component\Process\ExecutableFinder;
-use Symfony\Component\Process\Process;
 use ZipArchive;
 
 class FileUploadService
 {
+    // UI-REDESIGN START: shared OCR extraction pipeline
+    public function __construct(
+        private DocumentTextExtractionService $textExtractionService,
+        private DocumentSharingService $sharingService
+    ) {}
+    // UI-REDESIGN END
+
     /**
      * Upload a single file (or auto-extract a ZIP).
      */
@@ -115,7 +120,8 @@ class FileUploadService
             }
 
             try {
-                $this->extractTextSync($file, $uploadedFile);
+                // UI-REDESIGN: upload uses the same OCR/content extraction pipeline as queued processing
+                $this->textExtractionService->extract($file, $uploadedFile->getRealPath(), force: true);
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning("Sync OCR failed for file {$file->id}: " . $e->getMessage());
             }
@@ -219,135 +225,13 @@ class FileUploadService
 
     public function assignPermissions(File $file, array $permissions, int $grantedBy): void
     {
-        $now  = now();
-        $rows = array_map(fn($p) => [
-            'file_id'     => $file->id,
-            'employee_id' => $p['employee_id'],
-            'permission'  => $p['permission'] ?? 'view',
-            'granted_by'  => $grantedBy,
-            'granted_at'  => $now,
-        ], $permissions);
-        DocumentPermission::upsert($rows, ['file_id','employee_id'], ['permission','granted_by','granted_at']);
+        // UI-REDESIGN: upload-time grants use the shared document permission service
+        $this->sharingService->grant($file, $permissions, $grantedBy);
     }
 
     public function generateDownloadUrl(File $file): string
     {
         return \URL::temporarySignedRoute('files.stream', now()->addMinutes(15), ['file' => $file->id]);
-    }
-
-    /**
-     * Synchronous OCR/text extraction so newly uploaded documents are searchable immediately.
-     * Supports: PDF (pdftotext), DOCX, TXT/CSV, and Images (tesseract OCR).
-     */
-    private function extractTextSync(File $file, UploadedFile $uploadedFile): void
-    {
-        $ext  = strtolower($uploadedFile->getClientOriginalExtension());
-        $path = $uploadedFile->getRealPath();
-        $meta = [];
-
-        if ($ext === 'pdf') {
-            // UI-REDESIGN START: cross-platform OCR command execution
-            // Try pdftotext (poppler-utils) for digital PDFs
-            $text = $this->runCommand(['pdftotext', $path, '-']);
-            if ($text && strlen(trim($text)) > 0) {
-                $meta['ocr_text']   = substr(trim($text), 0, 100000);
-                $meta['word_count'] = str_word_count($text);
-            } elseif ($this->tesseractAvailable()) {
-                // Scanned PDF fallback: rasterise page 1 and OCR it
-                $tmpBase = sys_get_temp_dir() . '/dms_pdf_' . uniqid();
-                $this->runCommand(['pdftoppm', '-r', '200', '-l', '1', $path, $tmpBase]);
-                $candidate = $tmpBase . '-1.ppm';
-                if (!file_exists($candidate)) $candidate = $tmpBase . '-01.ppm';
-                if (file_exists($candidate)) {
-                    $ocrText = $this->runTesseract($candidate);
-                    @unlink($candidate);
-                    if ($ocrText) {
-                        $meta['ocr_text']   = substr($ocrText, 0, 100000);
-                        $meta['word_count'] = str_word_count($ocrText);
-                        $meta['ocr_engine'] = 'tesseract_scanned_pdf';
-                    }
-                }
-            }
-            // Page count
-            $info = $this->runCommand(['pdfinfo', $path]);
-            if ($info && preg_match('/Pages:\s+(\d+)/', $info, $m)) {
-                $meta['page_count'] = $m[1];
-            }
-            // UI-REDESIGN END
-        } elseif ($ext === 'docx') {
-            $archive = new ZipArchive();
-            $xml = $archive->open($path) === true ? $archive->getFromName('word/document.xml') : false;
-            if ($archive->status === ZipArchive::ER_OK) $archive->close();
-            if ($xml) {
-                $text = strip_tags(html_entity_decode($xml));
-                $text = preg_replace('/\s+/', ' ', $text);
-                if (strlen(trim($text)) > 0) {
-                    $meta['ocr_text']   = substr(trim($text), 0, 100000);
-                    $meta['word_count'] = str_word_count($text);
-                }
-            }
-        } elseif (in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'webp'])) {
-            // Image OCR via Tesseract
-            if ($this->tesseractAvailable()) {
-                $ocrText = $this->runTesseract($path);
-                if ($ocrText && strlen(trim($ocrText)) > 10) {
-                    $meta['ocr_text']   = substr(trim($ocrText), 0, 100000);
-                    $meta['word_count'] = str_word_count($ocrText);
-                    $meta['ocr_engine'] = 'tesseract';
-                }
-            }
-        } elseif (in_array($ext, ['txt', 'csv'])) {
-            $text = file_get_contents($path);
-            if ($text) {
-                $meta['ocr_text']   = substr($text, 0, 100000);
-                $meta['word_count'] = str_word_count($text);
-            }
-        }
-
-        if (!empty($meta)) {
-            $file->setMetaBatch($meta);
-        }
-    }
-
-    /**
-     * Run tesseract OCR on an image file, return extracted text or null.
-     */
-    private function runTesseract(string $imagePath): ?string
-    {
-        $outBase = sys_get_temp_dir() . '/dms_tess_' . uniqid();
-        $this->runCommand(['tesseract', $imagePath, $outBase, '-l', 'eng']);
-        $outFile = $outBase . '.txt';
-        if (file_exists($outFile)) {
-            $text = file_get_contents($outFile);
-            @unlink($outFile);
-            return (strlen(trim($text)) > 0) ? $text : null;
-        }
-        return null;
-    }
-
-    /**
-     * Check if tesseract binary is available on this server.
-     */
-    private function tesseractAvailable(): bool
-    {
-        static $available = null;
-        if ($available === null) {
-            $available = (new ExecutableFinder())->find('tesseract') !== null;
-        }
-        return $available;
-    }
-
-    private function runCommand(array $command): ?string
-    {
-        $binary = (new ExecutableFinder())->find($command[0]);
-        if (!$binary) return null;
-
-        $command[0] = $binary;
-        $process = new Process($command);
-        $process->setTimeout(120);
-        $process->run();
-
-        return $process->isSuccessful() ? $process->getOutput() : null;
     }
 
 }

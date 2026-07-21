@@ -56,4 +56,16 @@ class FilePolicy
         return $this->update($e, $f);
     }
     // UI-REDESIGN END
+
+    // UI-REDESIGN START: document approval workflow abilities
+    public function submitApproval(Employee $e, File $f): bool
+    {
+        return $this->update($e, $f) && $f->is_latest_version && !$f->pendingApproval();
+    }
+
+    public function approve(Employee $e, File $f): bool
+    {
+        return $e->hasPermission('approve_files') && UserDataScope::canAccessFile($e, $f, 'view');
+    }
+    // UI-REDESIGN END
 }

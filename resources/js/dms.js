@@ -1431,7 +1431,8 @@ document.getElementById('logout-form')?.addEventListener('submit', async (e) => 
 
   // Share buttons
   document.querySelectorAll('[data-action="share"]').forEach(btn => {
-    btn.addEventListener('click', () => openShareModal(btn.dataset.fileId));
+    // UI-REDESIGN: route share actions through the enhanced modal override
+    btn.addEventListener('click', () => window.openShareModal(btn.dataset.fileId));
   });
 
   // Download buttons (api-driven)
@@ -1615,6 +1616,215 @@ document.addEventListener('keydown', (e) => {
   }
 })();
 
+// UI-REDESIGN START: OCR panel supports current metadata payload and safe rendering
+async function loadOcrResultV2(fileId) {
+  const container = document.getElementById('ocr-result-container');
+  if (!container) return;
+  container.innerHTML = '<em style="font-size:13px;color:#9ca3af">Loading OCR text...</em>';
+  try {
+    const res = await api('GET', `/files/${fileId}`);
+    const metaPayload = res.data?.metadata ?? {};
+    const meta = Array.isArray(metaPayload)
+      ? Object.fromEntries(metaPayload.map(m => [m.meta_key, m.meta_value]))
+      : metaPayload;
+    if (meta.ocr_text) {
+      container.innerHTML = `<pre>${escapeHtml(meta.ocr_text)}</pre>`;
+    } else {
+      const status = meta.ocr_status ? ` Current status: ${meta.ocr_status}.` : '';
+      container.innerHTML = `<em style="font-size:13px;color:#9ca3af">No OCR text available.${escapeHtml(status)}</em>`;
+    }
+  } catch {
+    container.innerHTML = '<em style="color:#dc2626;font-size:13px">Could not load OCR text.</em>';
+  }
+}
+
+async function reprocessOcr(fileId) {
+  const btn = document.querySelector(`[data-action="reprocess-ocr"][data-file-id="${fileId}"]`);
+  const oldLabel = btn?.innerHTML;
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="dms-spinner"></span> Processing';
+  }
+  try {
+    const res = await api('POST', `/files/${fileId}/ocr/reprocess`);
+    toast(res.message || 'OCR processing complete.');
+    await loadOcrResultV2(fileId);
+  } catch (err) {
+    toast(err.message || 'OCR processing failed.', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = oldLabel;
+    }
+  }
+}
+
+document.querySelectorAll('[data-action="reprocess-ocr"]').forEach(btn => {
+  btn.addEventListener('click', () => reprocessOcr(btn.dataset.fileId));
+});
+
+// UI-REDESIGN START: version rollback interaction
+async function rollbackVersion(fileId) {
+  if (!await confirm2('Rollback this historical version into a new latest version?')) return;
+  try {
+    const res = await api('POST', `/files/${fileId}/rollback`);
+    toast(res.message || 'Version rollback created.');
+    if (res.data?.id) {
+      window.location.href = `/files/${res.data.id}`;
+    } else {
+      window.location.reload();
+    }
+  } catch (err) {
+    toast(err.message || 'Version rollback failed.', 'error');
+  }
+}
+
+document.querySelectorAll('[data-action="rollback-version"]').forEach(btn => {
+  btn.addEventListener('click', () => rollbackVersion(btn.dataset.fileId));
+});
+// UI-REDESIGN END
+
+{
+  const previewMatch = window.location.pathname.match(/^\/files\/(\d+)$/);
+  if (previewMatch) loadOcrResultV2(previewMatch[1]);
+}
+// UI-REDESIGN END
+
+// UI-REDESIGN START: complete document sharing modal
+function renderSharePermissions(perms) {
+  const div = document.getElementById('share-current');
+  if (!div) return;
+  if (!perms.length) {
+    div.innerHTML = '<em>No custom document permissions. Folder visibility may still grant access.</em>';
+    return;
+  }
+
+  div.innerHTML = perms.map((p, index) => `
+    <span class="share-permission-chip">
+      ${escapeHtml(p.name)}${p.employee_code ? ` <small>${escapeHtml(p.employee_code)}</small>` : ''}
+      <strong>${escapeHtml(p.permission)}</strong>
+      <button type="button" aria-label="Remove access for ${escapeHtml(p.name)}" onclick="removeSharePermission(${index})">&times;</button>
+    </span>
+  `).join('');
+}
+
+function currentSharePermissions() {
+  try {
+    return JSON.parse(document.getElementById('share-modal')?.dataset.permissions ?? '[]');
+  } catch {
+    return [];
+  }
+}
+
+function removeSharePermission(index) {
+  const modal = document.getElementById('share-modal');
+  const perms = currentSharePermissions();
+  perms.splice(index, 1);
+  modal.dataset.permissions = JSON.stringify(perms);
+  renderSharePermissions(perms);
+}
+
+function openShareModalV2(fileId) {
+  if (!document.getElementById('share-modal')) {
+    const html = `
+    <div class="modal-overlay" id="share-modal" onclick="closeOnOverlay(event,'share-modal')" style="display:none">
+      <div class="dms-modal" style="max-width:620px">
+        <div class="dms-modal-header">
+          <div class="dms-modal-title">Share Document</div>
+          <button class="dms-modal-close" onclick="closeModal('share-modal')">&times;</button>
+        </div>
+        <div class="dms-modal-body" style="padding:20px">
+          <div id="share-current" class="share-permission-list">Loading permissions...</div>
+          <div class="form-group" style="margin-bottom:10px">
+            <label class="form-label">Add Employee</label>
+            <select class="form-control form-select" id="share-employee-sel">
+              <option value="">Select employee</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:16px">
+            <label class="form-label">Permission Level</label>
+            <select class="form-control form-select" id="share-perm-sel">
+              <option value="view">View only</option>
+              <option value="download">View and download</option>
+              <option value="edit">Edit metadata and versions</option>
+              <option value="admin">Administer access</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn btn-outline" onclick="closeModal('share-modal')">Cancel</button>
+            <button class="btn btn-primary" id="share-submit-btn" onclick="submitShare()">Save Access</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+    document.body.insertAdjacentHTML('beforeend', html);
+  }
+
+  const modal = document.getElementById('share-modal');
+  modal.dataset.fileId = fileId;
+  modal.dataset.permissions = '[]';
+  renderSharePermissions([]);
+
+  api('GET', '/dropdowns/employees').then(data => {
+    const sel = document.getElementById('share-employee-sel');
+    sel.innerHTML = '<option value="">Select employee</option>';
+    (data ?? []).forEach(e => sel.appendChild(new Option(`${e.name} (${e.employee_code})`, e.id)));
+  });
+
+  api('GET', `/files/${fileId}`).then(res => {
+    const permissions = (res.data?.permissions ?? []).map(p => ({
+      employee_id: Number(p.employee_id),
+      name: p.name ?? p.employee?.name ?? 'Employee',
+      employee_code: p.employee_code ?? p.employee?.employee_code ?? '',
+      permission: p.permission ?? 'view',
+    }));
+    modal.dataset.permissions = JSON.stringify(permissions);
+    renderSharePermissions(permissions);
+  }).catch(() => {});
+
+  openModal('share-modal');
+}
+
+async function submitShareV2() {
+  const modal = document.getElementById('share-modal');
+  const fileId = modal?.dataset.fileId;
+  const empId = document.getElementById('share-employee-sel')?.value;
+  const perm = document.getElementById('share-perm-sel')?.value;
+  const employeeSelect = document.getElementById('share-employee-sel');
+  const selectedEmployee = employeeSelect?.selectedOptions?.[0];
+  let permissions = currentSharePermissions();
+
+  if (empId) {
+    permissions = permissions.filter(p => Number(p.employee_id) !== Number(empId));
+    permissions.push({
+      employee_id: Number(empId),
+      name: selectedEmployee?.textContent?.replace(/\s*\([^)]*\)\s*$/, '') ?? 'Employee',
+      employee_code: selectedEmployee?.textContent?.match(/\(([^)]*)\)/)?.[1] ?? '',
+      permission: perm,
+    });
+    modal.dataset.permissions = JSON.stringify(permissions);
+    renderSharePermissions(permissions);
+  }
+
+  const btn = document.getElementById('share-submit-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="dms-spinner"></span> Saving';
+  try {
+    await api('POST', `/files/${fileId}/permissions`, {
+      mode: 'sync',
+      permissions: permissions.map(p => ({ employee_id: p.employee_id, permission: p.permission })),
+    });
+    toast('Permissions updated');
+    closeModal('share-modal');
+  } catch (err) {
+    toast('Failed: ' + err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = 'Save Access';
+  }
+}
+// UI-REDESIGN END
+
 /* Expose new functions to global scope */
 window.switchTab = window.switchTab || function(){};
 window.openUploadModal   = openUploadModal;   // expose the REAL function (defined above)
@@ -1632,11 +1842,14 @@ window.loadCustomFields     = loadCustomFields;
 window.removeMultiFile      = removeMultiFile;
 window.openNewFolderModal   = openNewFolderModal;
 window.submitNewFolder      = submitNewFolder;
-window.openShareModal       = openShareModal;
-window.submitShare          = submitShare;
+window.openShareModal       = openShareModalV2;
+window.submitShare          = submitShareV2;
+window.removeSharePermission = removeSharePermission;
 window.openBarcodeScanner   = openBarcodeScanner;
 window.closeBarcodeScanner  = closeBarcodeScanner;
 window.downloadVersion      = downloadVersion;
 window.loadVersionHistory   = loadVersionHistory;
-window.loadOcrResult        = loadOcrResult;
+window.loadOcrResult        = loadOcrResultV2;
+window.reprocessOcr         = reprocessOcr;
+window.rollbackVersion       = rollbackVersion;
 window.toast                = toast;

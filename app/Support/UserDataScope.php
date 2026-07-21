@@ -28,7 +28,9 @@ class UserDataScope
             $visibleFolderIds = static::folders($user)->select('folders.id');
             $query->where(function ($files) use ($user, $visibleFolderIds) {
                 $files->where('uploaded_by', $user->id)
-                    ->orWhereIn('folder_id', $visibleFolderIds);
+                    ->orWhereIn('folder_id', $visibleFolderIds)
+                    // UI-REDESIGN: include explicit document access grants
+                    ->orWhereHas('permissions', fn ($permission) => $permission->where('employee_id', $user->id));
             });
             // UI-REDESIGN END
         }

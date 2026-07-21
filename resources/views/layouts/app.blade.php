@@ -74,6 +74,15 @@
        data-label="My Activity">
         <i class="bi bi-clock-history icon"></i><span>My Activity</span>
     </a>
+    {{-- UI-REDESIGN START: document approval inbox navigation --}}
+    @if($user->hasPermission('approve_files') || $isAdmin)
+    <a href="{{ route('workflow.inbox') }}"
+       class="sidebar-item {{ request()->routeIs('workflow.*') ? 'active' : '' }}"
+       data-label="Workflow Inbox">
+        <i class="bi bi-inboxes-fill icon"></i><span>Workflow Inbox</span>
+    </a>
+    @endif
+    {{-- UI-REDESIGN END --}}
 
     {{-- Upload — only for users with upload_files permission --}}
     @if($canUpload)

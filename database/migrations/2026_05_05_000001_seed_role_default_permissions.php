@@ -24,8 +24,8 @@ return new class extends Migration
         // Nothing to ALTER — the permission logic lives in employee_permissions.
         // We only ensure the Permission rows exist (idempotent).
         $map = [
-            'Admin'    => ['all_org',  ['view_files','download_files','upload_files','edit_files','delete_files','manage_permissions','manage_folders','manage_employees','manage_roles','manage_organizations']],
-            'Manager'  => ['own_dept', ['view_files','download_files','upload_files','edit_files','delete_files','manage_permissions','manage_folders','manage_employees']],
+            'Admin'    => ['all_org',  ['view_files','download_files','upload_files','edit_files','delete_files','approve_files','manage_permissions','manage_folders','manage_employees','manage_roles','manage_organizations']],
+            'Manager'  => ['own_dept', ['view_files','download_files','upload_files','edit_files','delete_files','approve_files','manage_permissions','manage_folders','manage_employees']],
             'Employer' => ['own_dept', ['view_files','download_files','upload_files']],
             'Employee' => ['own_dept', ['view_files','upload_files']],
             'Viewer'   => ['own_dept', ['view_files','download_files']],

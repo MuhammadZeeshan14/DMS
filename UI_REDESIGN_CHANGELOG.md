@@ -150,6 +150,85 @@ This increment completes document metadata management only. It does not introduc
 | `resources/css/dms.css` | Metadata presentation | Adds responsive, theme-aware styles for metadata edit, preview, definition-list and search panels. | complete metadata management screens |
 | `tests/Feature/MetadataManagementTest.php` | Regression coverage | Covers complete web metadata updates, custom fields, metadata rendering, API blank clearing, dynamic custom fields, search reindexing and structured metadata search. | metadata management regression coverage |
 
+## SRS feature completion 4: OCR and content extraction
+
+This increment completes OCR/content extraction only. It does not change stored file binaries, upload routes, database schema, approval workflow, notifications, reports, or backup behavior.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `app/Services/DocumentTextExtractionService.php` | OCR/content extraction | Adds the shared extraction pipeline for plain text, CSV/log, DOCX XML, PDF text layers, scanned PDF first-page OCR when Poppler/Tesseract are available, and image OCR when Tesseract is available. Persists OCR status, engine/source, processed timestamp, word count, dimensions/page count where available, OCR text, failure details and refreshed search indexes. | complete OCR and content extraction service |
+| `app/Services/FileUploadService.php` | Upload integration | Replaces duplicate upload-time extraction code with the shared OCR/content extraction service while preserving upload behavior and immediate searchability. | shared OCR extraction pipeline; upload uses the same OCR/content extraction pipeline as queued processing |
+| `app/Jobs/MetadataExtractorJob.php` | Queue processing | Replaces shell-specific job internals with the shared extraction service and supports forced reprocessing. | queued OCR uses shared extraction service |
+| `app/Jobs/VirusScanJob.php` | Post-scan processing | Resolves the shared extractor through the service container when the sync queue driver is used, preserving post-virus-scan extraction without manual job dependency issues. | sync queue still resolves the shared OCR extractor through the container |
+| `app/Http/Controllers/Api/FileController.php` | OCR API | Adds `POST /api/v1/files/{file}/ocr/reprocess` for users authorized to update the file, records audit activity and returns refreshed metadata/custom-field payloads. | OCR retry endpoint |
+| `routes/api.php` | OCR API route | Adds the reprocess route inside the existing `edit_files` permission group. | OCR retry endpoint preserves existing file permissions |
+| `resources/views/documents/preview.blade.php` | OCR review UI | Adds an OCR panel showing extraction status, engine, word count, extracted text and a reprocess action. | OCR extraction review panel |
+| `resources/js/dms.js` | OCR interaction | Adds a current-payload-compatible OCR loader, safe extracted-text rendering and manual reprocess interaction while preserving the existing global hook. | OCR panel supports current metadata payload and safe rendering |
+| `resources/css/dms.css` | OCR presentation | Styles extracted text in a bounded, responsive, theme-aware monospace panel. | complete metadata management screens |
+| `app/Models/BarcodeRoutingRule.php` | Barcode routing | Aligns model fillable/casts/relationship with the existing barcode routing migration. | align barcode rule model with routing schema |
+| `app/Services/AutoClassifyService.php` | Barcode classification | Adds barcode-prefix based folder/type/tag auto-classification with longest-prefix matching and search reindexing. | barcode-driven metadata classification |
+| `app/Jobs/BarcodeReaderJob.php` | Barcode extraction | Uses portable process execution for `zbarimg`, records barcode scan status/errors/count, applies routing rules and refreshes search indexing. | portable barcode extraction and routing |
+| `tests/Feature/OcrAndExtractionTest.php` | Regression coverage | Covers upload-time text extraction, OCR metadata persistence, search indexing, manual reprocess, preview rendering and barcode routing classification. | OCR and extraction regression coverage |
+
+## SRS feature completion 5: version control and check-in/check-out
+
+This increment completes document version control only. It does not change database schema, folder sharing, approval workflow, notifications, reports, or backup behavior.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `app/Models/File.php` | Version history | Updates version-chain traversal so version history returns the complete chain from any version, including child versions when viewing an older record. | complete version chain traversal |
+| `app/Services/CheckInOutService.php` | Check-out, check-in and rollback | Enforces latest-version checkout rules, prevents locked-document conflicts, creates explicit next-version records during check-in, copies stable metadata/custom fields/permissions, extracts/indexes new file content, releases locks, and creates rollback as a new latest version from a historical binary. | controlled checkout lock rules; controlled check-in creates an explicit next version; rollback creates a fresh version from the selected historical binary |
+| `app/Http/Controllers/Api/FileController.php` | Version API | Enriches version-history payloads with lock metadata and adds `POST /api/v1/files/{file}/rollback` for authorized editors. | version rollback endpoint |
+| `routes/api.php` | Version API route | Adds rollback under the existing `edit_files` permission group. | version rollback endpoint preserves existing edit permissions |
+| `resources/views/documents/preview.blade.php` | Version workflow UI | Adds a document preview version-control panel with checkout state, check-in upload form for the lock holder, full version history and rollback actions for historical versions. | version control workflow panel |
+| `resources/js/dms.js` | Version interaction | Adds rollback confirmation, API call, toast feedback and redirect to the newly created latest version. | version rollback interaction |
+| `resources/css/dms.css` | Version presentation | Adds responsive, theme-aware styles for version rows and the check-in form. | complete metadata management screens |
+| `tests/Feature/VersionControlTest.php` | Regression coverage | Covers checkout locking, check-in version creation and lock release, complete chain history from older versions, rollback copy/version creation, metadata carry-forward and search indexing. | version control regression coverage |
+
+## SRS feature completion 6: document sharing and permission management
+
+This increment completes explicit document sharing only. It does not change routes, controller names, database schema, roles, folder sharing, approval workflow, notifications, reports, or backup behavior.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `app/Services/DocumentSharingService.php` | Document access | Adds a shared permission synchronizer for grant/sync modes, recipient deduplication, owner exclusion, highest-level conflict resolution and effective-access reporting. | explicit document sharing synchronization |
+| `app/Services/FileUploadService.php` | Upload-time sharing | Routes upload-time document grants through the shared sharing service so upload and later sharing use the same normalization rules. | upload-time grants use the shared document permission service |
+| `app/Http/Controllers/Api/FileController.php` | Sharing API | Completes the existing `POST /api/v1/files/{file}/permissions` endpoint with grant/sync behavior, refreshed file payloads, effective-access metadata and audit logging. | complete document sharing API |
+| `app/Support/UserDataScope.php` | Visibility | Includes explicit document permissions in scoped file queries, allowing private files to become visible without broadening folder visibility. | include explicit document access grants |
+| `app/Models/Employee.php` | Sharing relationships | Adds the employee-to-document-permission relationship used by sharing workflows and tests. | employee document sharing relationships |
+| `resources/views/documents/preview.blade.php` | Preview actions | Adds the permission-aware Share action to the document preview header/action area. | document sharing action |
+| `resources/js/dms.js` | Sharing interaction | Adds the enhanced sharing modal, current-recipient chips, recipient removal, employee loading, sync submission and routes share buttons through the enhanced modal export. Existing public hooks remain available. | complete document sharing modal; route share actions through the enhanced modal override |
+| `resources/css/dms.css` | Sharing presentation | Adds themed, responsive chip/list styles for explicit document access recipients. | complete document sharing controls |
+| `tests/Feature/DocumentSharingTest.php` | Regression coverage | Covers private-file visibility through explicit grants, download/edit permission levels, sync-mode revocation and preview share-action rendering. | document sharing regression coverage |
+
+## SRS feature completion 7: approval workflow
+
+This increment completes the document approval workflow only. It does not implement notifications, reports, backup/restore, archive management, or help/user-guide behavior.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `database/migrations/2026_07_20_000003_create_document_approvals_table.php` | Workflow persistence | Adds document approval requests with requester, optional reviewer assignment, pending/approved/rejected/cancelled states, decision notes and timestamps; also seeds `approve_files` and grants it to existing Admin/Manager-role employees. | document approval workflow records |
+| `app/Models/DocumentApproval.php` | Workflow domain | Adds the approval model and relationships to the document, requester, assignee and decision-maker. | document approval workflow model |
+| `app/Models/File.php` | Workflow relationships | Adds approval history and pending-approval helpers without changing existing file columns. | document approval workflow relationships; document approval workflow helpers |
+| `app/Models/Employee.php` | Workflow relationships | Adds requester and assignee approval relationships for inbox/history views. | employee document approval relationships |
+| `app/Services/DocumentApprovalService.php` | Workflow rules | Centralizes pending-inbox scoping, submit, approve and reject decisions; keeps metadata `status` and search indexing synchronized. | document approval workflow service |
+| `app/Policies/FilePolicy.php` | Authorization | Adds submit/approve abilities using existing edit, view and new `approve_files` permission checks. | document approval workflow abilities |
+| `app/Http/Controllers/Api/FileController.php` | Workflow API | Adds approval inbox, submit, approve and reject JSON endpoints and includes latest approval state in file payloads. | complete document approval workflow API; include approval state in file API payload; document approval workflow formatter |
+| `app/Http/Controllers/FileController.php` | Web workflow | Supplies reviewer options to preview and handles submit/approve/reject web form actions. | document approval reviewer options; web document approval workflow actions |
+| `app/Http/Controllers/WorkflowController.php` | Workflow page | Adds the permission-aware workflow inbox page. | document approval inbox page |
+| `routes/api.php` | Workflow API routes | Adds approval inbox, submit, approve and reject routes under existing auth/permission middleware. | document approval inbox endpoint; document approval submission endpoint preserves existing edit permissions; document approval decision endpoints |
+| `routes/web.php` | Workflow web routes | Adds the workflow inbox and web form routes for submit/approve/reject. | document approval workflow routes; web document approval workflow routes |
+| `database/seeders/DatabaseSeeder.php` | Permissions | Adds the `approve_files` permission for fresh installs. | document approval workflow permission |
+| `database/migrations/2026_05_05_000001_seed_role_default_permissions.php` | Role defaults | Includes `approve_files` in Admin and Manager default permission descriptions. | document approval workflow permission |
+| `app/Services/FileMetadataService.php` | Metadata compatibility | Adds workflow statuses to the existing status validation/options so approval decisions remain searchable and editable. | complete SRS metadata management service |
+| `resources/views/layouts/app.blade.php` | Navigation | Adds permission-aware Workflow Inbox navigation. | document approval inbox navigation |
+| `resources/views/documents/preview.blade.php` | Preview workflow | Adds approval status summary, submit form, approval/rejection controls and approval history. | document approval workflow state; document approval workflow status summary; document approval workflow panel |
+| `resources/views/workflow/inbox.blade.php` | Workflow inbox | Adds the enterprise workflow inbox with pending approval cards and reviewer decision actions. | document approval inbox view |
+| `resources/views/upload/modal.blade.php` | Upload metadata | Adds workflow status options while preserving existing status field names. | upload status options include workflow states |
+| `resources/views/search/advanced.blade.php` | Search filters | Adds workflow status values to advanced search. | advanced search can filter workflow status values |
+| `resources/css/dms.css` | Workflow presentation | Adds responsive, theme-aware approval panel and inbox card styling. | document approval workflow screens |
+| `tests/Feature/DocumentApprovalWorkflowTest.php` | Regression coverage | Covers submission, scoped inbox visibility, approve/reject decisions, metadata status synchronization and web rendering. | document approval workflow regression coverage |
+
 ## Verification coverage
 
 - `tests/Feature/UiRenderingTest.php` verifies the themed guest shell on sign-in and password-recovery routes (`guest shell rendering regression coverage`).

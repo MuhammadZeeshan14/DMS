@@ -12,6 +12,8 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
 
 class BarcodeReaderJob implements ShouldQueue
 {
@@ -27,16 +29,29 @@ class BarcodeReaderJob implements ShouldQueue
         $localPath = Storage::disk(config('filesystems.default'))->path($file->file_path);
 
         try {
-            // Run ZBar barcode decoder
-            $output   = [];
-            $exitCode = null;
-            exec("zbarimg --quiet --raw " . escapeshellarg($localPath) . " 2>/dev/null", $output, $exitCode);
+            // UI-REDESIGN START: portable barcode extraction and routing
+            $binary = (new ExecutableFinder())->find('zbarimg');
+            if (!$binary) {
+                $file->setMeta('barcode_scan_status', 'skipped');
+                $file->setMeta('barcode_scan_error', 'zbarimg is not installed on this server.');
+                return;
+            }
 
-            if (empty($output)) return; // No barcodes found
+            $process = new Process([$binary, '--quiet', '--raw', $localPath]);
+            $process->setTimeout(120);
+            $process->run();
+            $output = array_values(array_filter(array_map('trim', explode("\n", $process->getOutput()))));
+
+            if (empty($output)) {
+                $file->setMeta('barcode_scan_status', 'completed');
+                $file->setMeta('barcode_count', 0);
+                return;
+            }
 
             $barcodeValue = trim(implode('|', $output));
             $file->setMeta('barcode_value', $barcodeValue);
             $file->setMeta('barcode_count', count($output));
+            $file->setMeta('barcode_scan_status', 'completed');
 
             Log::info("Barcode found", ['file_id' => $file->id, 'value' => $barcodeValue]);
 
@@ -44,9 +59,12 @@ class BarcodeReaderJob implements ShouldQueue
             $classifyService->applyRoutingRules($file, $barcodeValue);
 
             // Re-index after new metadata
-            AutoIndexJob::dispatch($file)->onQueue('indexing');
+            (new AutoIndexJob($file->fresh(['metadata', 'customFieldValues'])))->handle();
+            // UI-REDESIGN END
 
         } catch (\Exception $e) {
+            $file->setMeta('barcode_scan_status', 'failed');
+            $file->setMeta('barcode_scan_error', mb_substr($e->getMessage(), 0, 1000));
             Log::warning("Barcode scan failed", ['file_id' => $file->id, 'error' => $e->getMessage()]);
         }
     }

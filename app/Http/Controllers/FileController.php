@@ -3,9 +3,10 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\UploadFileRequest;
 use App\Http\Resources\FileResource;
-use App\Models\File;
+use App\Models\{DocumentApproval, Employee, File};
 use App\Models\Folder;
 use App\Services\CheckInOutService;
+use App\Services\DocumentApprovalService;
 use App\Services\FileUploadService;
 use App\Services\FileMetadataService;
 use App\Support\UserDataScope;
@@ -18,7 +19,8 @@ class FileController extends Controller
     public function __construct(
         private FileUploadService $uploadService,
         private CheckInOutService $checkInOutService,
-        private FileMetadataService $metadataService
+        private FileMetadataService $metadataService,
+        private DocumentApprovalService $approvalService
     ) {}
 
     public function create()
@@ -30,7 +32,7 @@ class FileController extends Controller
     {
         $this->authorize('view', $file);
 
-        $file->load(['folder.parent', 'uploadedBy', 'metadata', 'customFieldValues.definition', 'permissions.employee']);
+        $file->load(['folder.parent', 'uploadedBy', 'metadata', 'customFieldValues.definition', 'permissions.employee', 'approvals.requester', 'approvals.assignee', 'approvals.decisionMaker']);
         $file->setMeta('last_accessed_at', now()->toIso8601String());
 
         $breadcrumbs = [];
@@ -46,8 +48,15 @@ class FileController extends Controller
             ->select('id', 'name', 'color')
             ->limit(10)
             ->get();
+        // UI-REDESIGN START: document approval reviewer options
+        $approvalReviewers = Employee::active()
+            ->whereHas('permissions', fn ($permission) => $permission->where('permission_name', 'approve_files'))
+            ->select('id', 'name', 'employee_code')
+            ->orderBy('name')
+            ->get();
+        // UI-REDESIGN END
 
-        return view('documents.preview', compact('file', 'breadcrumbs', 'sidebarFolders'));
+        return view('documents.preview', compact('file', 'breadcrumbs', 'sidebarFolders', 'approvalReviewers'));
     }
 
     public function edit(File $file)
@@ -214,6 +223,41 @@ class FileController extends Controller
         return redirect()->route('files.show', $newFile->id)
             ->with('success', "Checked in as version {$newFile->version}.");
     }
+
+    // UI-REDESIGN START: web document approval workflow actions
+    public function submitApproval(Request $request, File $file)
+    {
+        $this->authorize('submitApproval', $file);
+        $validated = $request->validate([
+            'assigned_to' => 'nullable|exists:employees,id',
+            'comments' => 'nullable|string|max:2000',
+        ]);
+
+        $this->approvalService->submit($file, $request->user(), $validated['assigned_to'] ?? null, $validated['comments'] ?? null);
+
+        return back()->with('success', 'Document submitted for approval.');
+    }
+
+    public function approve(DocumentApproval $approval, Request $request)
+    {
+        $approval->load('file');
+        $this->authorize('approve', $approval->file);
+        $validated = $request->validate(['decision_notes' => 'nullable|string|max:2000']);
+        $this->approvalService->approve($approval, $request->user(), $validated['decision_notes'] ?? null);
+
+        return back()->with('success', 'Document approved.');
+    }
+
+    public function reject(DocumentApproval $approval, Request $request)
+    {
+        $approval->load('file');
+        $this->authorize('approve', $approval->file);
+        $validated = $request->validate(['decision_notes' => 'nullable|string|max:2000']);
+        $this->approvalService->reject($approval, $request->user(), $validated['decision_notes'] ?? null);
+
+        return back()->with('success', 'Document rejected.');
+    }
+    // UI-REDESIGN END
 
     public function checkId(Request $request)
     {

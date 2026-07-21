@@ -58,6 +58,25 @@ class Employee extends Authenticatable
         return $this->hasMany(File::class, 'uploaded_by');
     }
 
+    // UI-REDESIGN START: employee document sharing relationships
+    public function documentPermissions(): HasMany
+    {
+        return $this->hasMany(DocumentPermission::class);
+    }
+    // UI-REDESIGN END
+
+    // UI-REDESIGN START: employee document approval relationships
+    public function requestedDocumentApprovals(): HasMany
+    {
+        return $this->hasMany(DocumentApproval::class, 'requested_by');
+    }
+
+    public function assignedDocumentApprovals(): HasMany
+    {
+        return $this->hasMany(DocumentApproval::class, 'assigned_to');
+    }
+    // UI-REDESIGN END
+
     public function createdFolders(): HasMany
     {
         return $this->hasMany(Folder::class, 'created_by');

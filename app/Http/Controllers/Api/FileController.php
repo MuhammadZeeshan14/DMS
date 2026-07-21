@@ -4,8 +4,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\{UploadBatchRequest, UploadFileRequest};
 use App\Jobs\AutoIndexJob;
-use App\Models\{ActivityLog, BulkUploadBatch, BulkUploadItem, CustomFieldValue, DocumentPermission, File, Folder};
-use App\Services\{CheckInOutService, FileMetadataService, FileUploadService};
+use App\Models\{ActivityLog, BulkUploadBatch, BulkUploadItem, CustomFieldValue, DocumentApproval, DocumentPermission, File, Folder};
+use App\Services\{CheckInOutService, DocumentApprovalService, DocumentSharingService, DocumentTextExtractionService, FileMetadataService, FileUploadService};
 use App\Support\UserDataScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,7 +17,10 @@ class FileController extends Controller
     public function __construct(
         private FileUploadService $svc,
         private CheckInOutService $checkInOutSvc,
-        private FileMetadataService $metadataService
+        private FileMetadataService $metadataService,
+        private DocumentTextExtractionService $textExtractionService,
+        private DocumentSharingService $sharingService,
+        private DocumentApprovalService $approvalService
     ) {}
 
     // UI-REDESIGN START: complete single, ZIP, multiple, and folder upload API
@@ -211,7 +214,7 @@ class FileController extends Controller
     public function show(Request $request, File $file): JsonResponse
     {
         $this->authorize('view', $file);
-        $file->load(['folder', 'uploadedBy', 'metadata', 'customFieldValues.definition', 'permissions.employee']);
+        $file->load(['folder', 'uploadedBy', 'metadata', 'customFieldValues.definition', 'permissions.employee', 'approvals.requester', 'approvals.assignee', 'approvals.decisionMaker']);
         $file->setMeta('last_accessed_at', now()->toIso8601String());
         ActivityLog::record('view', $file);
 
@@ -295,21 +298,105 @@ class FileController extends Controller
     public function updatePermissions(Request $request, File $file): JsonResponse
     {
         $this->authorize('share', $file);
+        // UI-REDESIGN START: complete document sharing API
         $v = $request->validate([
-            'permissions'               => 'required|array',
-            'permissions.*.employee_id' => 'required|exists:employees,id',
-            'permissions.*.permission'  => 'required|in:view,download,edit,admin',
+            'mode'                      => 'nullable|in:grant,sync',
+            'permissions'               => 'present|array',
+            'permissions.*.employee_id' => 'required_with:permissions|distinct|exists:employees,id',
+            'permissions.*.permission'  => 'required_with:permissions|in:view,download,edit,admin',
         ]);
-        $this->svc->assignPermissions($file, $v['permissions'], $request->user()->id);
-        ActivityLog::record('share', $file);
+        $mode = $v['mode'] ?? 'grant';
+        if ($mode === 'sync') {
+            $this->sharingService->sync($file, $v['permissions'], $request->user()->id);
+        } else {
+            $this->sharingService->grant($file, $v['permissions'], $request->user()->id);
+        }
+        ActivityLog::record('share', $file, ['mode' => $mode, 'recipients' => count($v['permissions'])]);
 
-        return response()->json(['data' => $this->formatFile($file->fresh(['permissions.employee']))]);
+        $file = $file->fresh(['folder', 'uploadedBy', 'metadata', 'permissions.employee']);
+        return response()->json([
+            'data' => $this->formatFile($file),
+            'effective_access' => $this->sharingService->effectiveAccess($file),
+            'message' => 'Document access updated.',
+        ]);
+        // UI-REDESIGN END
     }
+
+    // UI-REDESIGN START: complete document approval workflow API
+    public function approvalInbox(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->hasPermission('approve_files') || $request->user()->isAdmin(), 403);
+
+        return response()->json([
+            'data' => $this->approvalService->pendingFor($request->user())
+                ->map(fn (DocumentApproval $approval) => $this->formatApproval($approval))
+                ->values(),
+        ]);
+    }
+
+    public function submitApproval(Request $request, File $file): JsonResponse
+    {
+        $this->authorize('submitApproval', $file);
+        $validated = $request->validate([
+            'assigned_to' => 'nullable|exists:employees,id',
+            'comments' => 'nullable|string|max:2000',
+        ]);
+
+        $approval = $this->approvalService->submit($file, $request->user(), $validated['assigned_to'] ?? null, $validated['comments'] ?? null);
+
+        return response()->json([
+            'message' => 'Document submitted for approval.',
+            'data' => $this->formatApproval($approval),
+        ], 201);
+    }
+
+    public function approve(DocumentApproval $approval, Request $request): JsonResponse
+    {
+        $approval->load('file');
+        $this->authorize('approve', $approval->file);
+        $validated = $request->validate(['decision_notes' => 'nullable|string|max:2000']);
+
+        return response()->json([
+            'message' => 'Document approved.',
+            'data' => $this->formatApproval($this->approvalService->approve($approval, $request->user(), $validated['decision_notes'] ?? null)),
+        ]);
+    }
+
+    public function reject(DocumentApproval $approval, Request $request): JsonResponse
+    {
+        $approval->load('file');
+        $this->authorize('approve', $approval->file);
+        $validated = $request->validate(['decision_notes' => 'nullable|string|max:2000']);
+
+        return response()->json([
+            'message' => 'Document rejected.',
+            'data' => $this->formatApproval($this->approvalService->reject($approval, $request->user(), $validated['decision_notes'] ?? null)),
+        ]);
+    }
+    // UI-REDESIGN END
+
+    // UI-REDESIGN START: OCR retry endpoint
+    public function reprocessOcr(Request $request, File $file): JsonResponse
+    {
+        $this->authorize('update', $file);
+        $result = $this->textExtractionService->extract($file, force: true);
+        ActivityLog::record('extract_ocr', $file, ['status' => $result['status']]);
+
+        return response()->json([
+            'message' => $result['status'] === 'completed'
+                ? 'OCR text extracted and indexed.'
+                : 'OCR processing finished without searchable text.',
+            'data' => $this->formatFile($file->fresh(['folder', 'uploadedBy', 'metadata', 'customFieldValues.definition'])),
+            'ocr' => $result,
+        ]);
+    }
+    // UI-REDESIGN END
 
     public function versions(File $file): JsonResponse
     {
         $this->authorize('view', $file);
         $h = $file->getVersionHistory();
+        $h->each->load(['uploadedBy', 'checkedOutBy', 'metadata']);
 
         return response()->json([
             'data'             => $h->map(fn ($f) => $this->formatFile($f)),
@@ -317,6 +404,19 @@ class FileController extends Controller
             'total_versions'   => $h->count(),
         ]);
     }
+
+    // UI-REDESIGN START: version rollback endpoint
+    public function rollback(Request $request, File $file): JsonResponse
+    {
+        $this->authorize('update', $file);
+        $newVersion = $this->checkInOutSvc->rollback($file, $request->user()->id);
+
+        return response()->json([
+            'message' => "Rolled back version {$file->version} as version {$newVersion->version}.",
+            'data' => $this->formatFile($newVersion->fresh(['folder', 'uploadedBy', 'metadata', 'customFieldValues.definition', 'permissions.employee'])),
+        ], 201);
+    }
+    // UI-REDESIGN END
 
     public function destroy(Request $request, File $file): JsonResponse
     {
@@ -384,6 +484,7 @@ class FileController extends Controller
             'is_deleted'        => $f->is_deleted,
             'is_checked_out'    => !empty($f->checked_out_by),
             'checked_out_by'    => $f->checked_out_by,
+            'checked_out_by_name'=> $f->relationLoaded('checkedOutBy') ? $f->checkedOutBy?->name : null,
             'checked_out_at'    => $f->checked_out_at?->toIso8601String(),
             'folder'            => $f->relationLoaded('folder') ? ['id' => $f->folder?->id, 'name' => $f->folder?->name] : null,
             'uploaded_by'       => $f->relationLoaded('uploadedBy') ? ['id' => $f->uploadedBy?->id, 'name' => $f->uploadedBy?->name] : null,
@@ -400,11 +501,43 @@ class FileController extends Controller
             'permissions'       => $f->relationLoaded('permissions') ? $f->permissions->map(fn ($p) => [
                 'employee_id' => $p->employee_id,
                 'name'        => $p->employee?->name,
+                'employee_code'=> $p->employee?->employee_code,
                 'permission'  => $p->permission,
-                'granted_at'  => $p->granted_at,
+                'granted_at'  => $p->granted_at?->toIso8601String(),
             ]) : null,
+            // UI-REDESIGN START: include approval state in file API payload
+            'approval'          => $f->relationLoaded('approvals') ? $this->formatApproval($f->approvals->sortByDesc('requested_at')->first()) : null,
+            // UI-REDESIGN END
             'created_at'        => $f->created_at?->toIso8601String(),
             'updated_at'        => $f->updated_at?->toIso8601String(),
         ];
     }
+
+    // UI-REDESIGN START: document approval workflow formatter
+    private function formatApproval(?DocumentApproval $approval): ?array
+    {
+        if (!$approval) {
+            return null;
+        }
+
+        return [
+            'id' => $approval->id,
+            'status' => $approval->status,
+            'comments' => $approval->comments,
+            'decision_notes' => $approval->decision_notes,
+            'requested_at' => $approval->requested_at?->toIso8601String(),
+            'decided_at' => $approval->decided_at?->toIso8601String(),
+            'file' => $approval->relationLoaded('file') && $approval->file ? [
+                'id' => $approval->file->id,
+                'name' => $approval->file->name,
+                'document_type' => $approval->file->document_type,
+                'folder' => $approval->file->folder?->name,
+                'uploaded_by' => $approval->file->uploadedBy?->name,
+            ] : null,
+            'requested_by' => $approval->relationLoaded('requester') ? $approval->requester?->only(['id', 'name', 'employee_code']) : null,
+            'assigned_to' => $approval->relationLoaded('assignee') ? $approval->assignee?->only(['id', 'name', 'employee_code']) : null,
+            'decided_by' => $approval->relationLoaded('decisionMaker') ? $approval->decisionMaker?->only(['id', 'name', 'employee_code']) : null,
+        ];
+    }
+    // UI-REDESIGN END
 }

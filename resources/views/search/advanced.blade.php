@@ -82,8 +82,9 @@
                 <label class="form-label" for="search-status">Status</label>
                 <select class="form-control form-select" id="search-status" name="status">
                     <option value="">Any</option>
-                    @foreach(['draft','active','approved','archived','obsolete'] as $status)
-                        <option value="{{ $status }}" {{ request('status') === $status ? 'selected' : '' }}>{{ ucfirst($status) }}</option>
+                    {{-- UI-REDESIGN: advanced search can filter workflow status values --}}
+                    @foreach(['draft','active','pending_approval','approved','rejected','archived','obsolete'] as $status)
+                        <option value="{{ $status }}" {{ request('status') === $status ? 'selected' : '' }}>{{ ucfirst(str_replace('_', ' ', $status)) }}</option>
                     @endforeach
                 </select>
             </div>
