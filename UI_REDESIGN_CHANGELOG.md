@@ -459,6 +459,16 @@ This increment completes the partial security/account-control SRS items for fail
 | `routes/api.php` | API password change | Records API password changes and clears stale lockout/expiry state. | account security records API password change |
 | `tests/Feature/AccountSecurityTest.php` | Regression coverage | Covers repeated failed-login lockout, lock-window success reset and expired-password blocking. | account lock and password expiry regression coverage |
 
+## SRS feature completion 21: demo enterprise master data seeding
+
+This increment adds idempotent master data for realistic local/demo testing of organization hierarchy, role-based users and scoped permissions. It preserves the existing `admin@dms.local / Admin@12345` account and does not embed production/private employee data.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `database/seeders/DatabaseSeeder.php` | Seeder orchestration | Calls the dedicated master-data seeder after canonical roles/permissions and the existing default setup. | existing seeder call plus `MasterDataSeeder` |
+| `database/seeders/MasterDataSeeder.php` | Master data | Adds a reusable demo hierarchy for `DMS Pro Demo Group`, two companies, offices, departments, sub-departments, one demo employee per role, predictable demo credentials, and role permission scopes. Seeder uses stable natural keys so reruns do not duplicate records. | idempotent demo-enterprise master data seeder |
+| `tests/Feature/MasterDataSeederTest.php` | Regression coverage | Verifies hierarchy records, demo employee credentials/status, role permissions/scopes, preserved admin password and idempotent reruns. | master data seeder regression coverage |
+
 ## Verification coverage
 
 - `tests/Feature/UiRenderingTest.php` verifies the themed guest shell on sign-in and password-recovery routes (`guest shell rendering regression coverage`).

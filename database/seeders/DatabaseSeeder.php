@@ -10,7 +10,8 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $this->call([RolesPermissionsSeeder::class, DefaultSetupSeeder::class]);
+        // UI-REDESIGN: include idempotent demo-enterprise master data after canonical roles and default admin setup
+        $this->call([RolesPermissionsSeeder::class, DefaultSetupSeeder::class, MasterDataSeeder::class]);
     }
 }
 
