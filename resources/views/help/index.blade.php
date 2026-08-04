@@ -46,7 +46,7 @@
             <p class="text-muted small">Use these shortcuts for common jobs.</p>
             <div class="d-flex flex-wrap gap-2">
                 <a class="btn btn-primary btn-sm" href="{{ route('documents.index') }}"><i class="bi bi-folder2-open me-1"></i>Open library</a>
-                <a class="btn btn-outline btn-sm" href="{{ route('search.advanced') }}"><i class="bi bi-search me-1"></i>Advanced search</a>
+                <a class="btn btn-outline btn-sm" href="{{ route('documents.index') }}"><i class="bi bi-search me-1"></i>Search documents</a>
                 @if(auth()->user()->hasPermission('upload_files'))
                     <button class="btn btn-outline btn-sm" onclick="openUploadModal()"><i class="bi bi-cloud-upload me-1"></i>Upload</button>
                 @endif

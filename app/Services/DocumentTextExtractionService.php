@@ -15,6 +15,44 @@ class DocumentTextExtractionService
     // UI-REDESIGN START: complete OCR and content extraction service
     private const MAX_TEXT_LENGTH = 100000;
 
+    // UI-REDESIGN START: temporary upload OCR extraction
+    public function extractPath(string $path, ?string $extension = null): array
+    {
+        if (!is_file($path)) {
+            return [
+                'ocr_status' => 'failed',
+                'ocr_source' => 'missing_binary',
+                'ocr_error'  => 'Temporary upload file is not available for text extraction.',
+            ];
+        }
+
+        $ext = strtolower($extension ?: pathinfo($path, PATHINFO_EXTENSION));
+        $meta = match (true) {
+            $ext === 'pdf' => $this->extractPdf($path),
+            $ext === 'docx' => $this->extractDocx($path),
+            in_array($ext, ['txt', 'csv', 'log'], true) => $this->extractPlainText($path),
+            in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'tif', 'tiff', 'webp'], true) => $this->extractImage($path),
+            default => ['ocr_engine' => 'unsupported', 'ocr_source' => $this->sourceLabel($ext)],
+        };
+
+        $text = trim((string) ($meta['ocr_text'] ?? ''));
+        $meta['ocr_status'] = $text !== ''
+            ? 'completed'
+            : ((($meta['ocr_engine'] ?? null) === 'unsupported') ? 'unsupported' : 'skipped');
+        $meta['ocr_processed_at'] = now()->toIso8601String();
+        $meta['ocr_source'] = $meta['ocr_source'] ?? $this->sourceLabel($ext);
+
+        if ($text !== '') {
+            $meta['ocr_text'] = mb_substr($text, 0, self::MAX_TEXT_LENGTH);
+            $meta['word_count'] = (string) str_word_count($text);
+        } else {
+            $meta['word_count'] = '0';
+        }
+
+        return $meta;
+    }
+    // UI-REDESIGN END
+
     public function extract(File $file, ?string $sourcePath = null, bool $force = false): array
     {
         $file = $file->fresh(['metadata', 'customFieldValues']) ?? $file;
@@ -180,7 +218,7 @@ class DocumentTextExtractionService
 
     private function runCommand(array $command): ?string
     {
-        $binary = (new ExecutableFinder())->find($command[0]);
+        $binary = $this->findBinary($command[0]);
         if (!$binary) {
             return null;
         }
@@ -195,8 +233,32 @@ class DocumentTextExtractionService
 
     private function commandExists(string $binary): bool
     {
-        return (new ExecutableFinder())->find($binary) !== null;
+        return $this->findBinary($binary) !== null;
     }
+
+    // UI-REDESIGN START: local OCR tool discovery for XAMPP
+    private function findBinary(string $binary): ?string
+    {
+        $name = preg_replace('/\.exe$/i', '', $binary) ?: $binary;
+        $candidates = [
+            base_path("tools/tesseract/{$name}.exe"),
+            "C:\\Program Files\\Tesseract-OCR\\{$name}.exe",
+            "C:\\Program Files (x86)\\Tesseract-OCR\\{$name}.exe",
+        ];
+
+        foreach (glob(base_path("tools/poppler/*/Library/bin/{$name}.exe")) ?: [] as $path) {
+            $candidates[] = $path;
+        }
+
+        foreach ($candidates as $path) {
+            if (is_string($path) && is_file($path)) {
+                return $path;
+            }
+        }
+
+        return (new ExecutableFinder())->find($binary);
+    }
+    // UI-REDESIGN END
 
     private function sourceLabel(string $extension): string
     {

@@ -203,7 +203,7 @@ function openUploadModal(folderId = null) {
   openModal('upload-modal');
 }
 
-function resetUploadModal() {
+resetUploadModal = function() {
   clearSelectedFile();
   const form = document.getElementById('upload-form');
   if (form) form.reset();
@@ -1118,13 +1118,7 @@ async function downloadVersion(fileId) {
 let _autocompleteTimeout;
 
 function wireSearchAutocomplete() {
-  // Quick search in topbar
-  const topbarInput = document.querySelector('.topbar-search input[name="q"]');
-  if (topbarInput) attachAutocomplete(topbarInput, 'topbar-autocomplete-list');
-
-  // Basic search page input
-  const basicInput = document.querySelector('input[name="q"]:not(.topbar-search *)');
-  if (basicInput) attachAutocomplete(basicInput, 'search-autocomplete-list');
+  // UI-REDESIGN: standalone search autocomplete removed; My Documents owns search.
 }
 
 function attachAutocomplete(input, listId) {
@@ -1153,7 +1147,7 @@ function attachAutocomplete(input, listId) {
 
 async function fetchSuggestions(q, list, input) {
   try {
-    const res = await api('GET', `/search?q=${encodeURIComponent(q)}&per_page=5`);
+    const res = await api('GET', `/files?search=${encodeURIComponent(q)}&per_page=5`);
     const items = res.data ?? [];
     if (!items.length) { list.style.display = 'none'; return; }
     list.innerHTML = items.map(f => `
@@ -1181,19 +1175,19 @@ function wireSaveSearch() {
     const name = prompt('Name for this saved search:', q);
     if (!name) return;
     try {
-      await api('POST', '/search/save', { name, query: q, filters: {} });
+      await api('POST', '/files', { name, query: q, filters: {} });
       toast('✓ Search saved');
     } catch (err) { toast('Could not save search: ' + err.message, 'error'); }
   });
 
   // Delete saved search
-  document.querySelectorAll('form[action*="/search/saved/"]').forEach(form => {
+  document.querySelectorAll('form[data-removed-saved-search]').forEach(form => {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!(await confirm2('Delete this saved search?'))) return;
       const id = form.action.split('/saved/')[1]?.split('/')[0];
       try {
-        await api('DELETE', `/search/saved/${id}`);
+        await api('DELETE', `/files/${id}`);
         toast('✓ Saved search deleted');
         form.closest('.folder-list-row, li')?.remove();
       } catch (err) { toast('Delete failed: ' + err.message, 'error'); }
@@ -1374,7 +1368,7 @@ async function startBarcodeLoop() {
         result.style.color = '#16a34a';
         closeBarcodeScanner();
         // Send to search
-        window.location.href = `/search?q=${encodeURIComponent(val)}`;
+        window.location.href = `/documents?keywords=${encodeURIComponent(val)}`;
         break;
       }
     } catch {}
@@ -1861,9 +1855,311 @@ async function submitShareV2() {
 }
 // UI-REDESIGN END
 
+// UI-REDESIGN START: single-file prepare upload and OCR review workflow
+let _preparedUpload = null;
+
+function resetUploadModal() {
+  const form = document.getElementById('upload-form');
+  if (form) form.reset();
+  _preparedUpload = null;
+  const hiddenFolderInput = document.getElementById('upload-folder-id');
+  if (hiddenFolderInput) hiddenFolderInput.value = _currentFolderId ?? '';
+  document.getElementById('drop-zone')?.style.setProperty('display', 'block');
+  document.getElementById('file-selected-section')?.style.setProperty('display', 'none');
+  document.getElementById('file-input') && (document.getElementById('file-input').value = '');
+  setProgress(0, '');
+  document.getElementById('upload-progress-bar')?.style.setProperty('display', 'none');
+  const btn = document.getElementById('upload-submit-btn');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="bi bi-stars me-1"></i>Extract OCR';
+  }
+};
+
+openUploadPicker = function() {
+  const input = document.getElementById('file-input');
+  if (!input) return;
+  input.multiple = false;
+  input.click();
+};
+
+setUploadTab = function() {
+  document.getElementById('upload-type')?.setAttribute('value', 'single');
+};
+
+handleDrop = function(e) {
+  e.preventDefault();
+  handleDragLeave();
+  const file = e.dataTransfer.files?.[0];
+  if (!file) return;
+  const input = document.getElementById('file-input');
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  input.files = dt.files;
+  handleFileSelect({ target: input });
+};
+
+handleFileSelect = function(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  showFileSelectedSection(file);
+};
+
+showFileSelectedSection = function(file) {
+  document.getElementById('drop-zone')?.style.setProperty('display', 'none');
+  document.getElementById('file-selected-section')?.style.setProperty('display', 'block');
+  const nameEl = document.getElementById('selected-file-name');
+  const sizeEl = document.getElementById('selected-file-size');
+  if (nameEl) nameEl.textContent = file.name;
+  if (sizeEl) sizeEl.textContent = fmtSize(file.size);
+  const title = document.getElementById('upload-name');
+  if (title && !title.value) title.value = file.name.replace(/\.[^.]+$/, '');
+  // UI-REDESIGN START: auto-generated upload metadata defaults
+  applyGeneratedUploadMetadata(file);
+  // UI-REDESIGN END
+  const btn = document.getElementById('upload-submit-btn');
+  if (btn) btn.disabled = false;
+};
+
+// UI-REDESIGN START: auto-generated upload metadata defaults
+function applyGeneratedUploadMetadata(file) {
+  const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+  const baseName = file.name.replace(/\.[^.]+$/, '');
+  const detectedType = detectUploadDocumentType(extension);
+  const title = humanizeFileTitle(baseName);
+  const keywords = buildUploadKeywords(baseName, extension, detectedType);
+  const docNumber = buildUploadDocumentNumber(extension);
+  const today = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' });
+
+  setIfEmpty('upload-name', title);
+  setIfEmpty('upload-document-number', docNumber);
+  setIfEmpty('upload-tags', keywords);
+  setIfEmpty('upload-description', `${title} (${detectedType}, ${fmtSize(file.size)})`);
+  setIfEmpty('upload-remarks', `Metadata auto-generated from filename on ${today}.`);
+  setSelectIfEmpty('upload-classification', 'internal');
+  setSelectIfEmpty('upload-status', 'active');
+}
+
+function setIfEmpty(id, value) {
+  const el = document.getElementById(id);
+  if (el && !String(el.value ?? '').trim()) el.value = value;
+}
+
+function setSelectIfEmpty(id, value) {
+  const el = document.getElementById(id);
+  if (el && !String(el.value ?? '').trim()) el.value = value;
+}
+
+function humanizeFileTitle(value) {
+  return String(value || 'Untitled document')
+    .replace(/[_\-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, char => char.toUpperCase());
+}
+
+function detectUploadDocumentType(extension) {
+  const map = {
+    pdf: 'PDF',
+    doc: 'Word',
+    docx: 'Word',
+    xls: 'Excel',
+    xlsx: 'Excel',
+    csv: 'CSV',
+    ppt: 'PowerPoint',
+    pptx: 'PowerPoint',
+    jpg: 'Image',
+    jpeg: 'Image',
+    png: 'Image',
+    gif: 'Image',
+    bmp: 'Image',
+    tif: 'Image',
+    tiff: 'Image',
+    webp: 'Image',
+    txt: 'Text',
+    msg: 'Email',
+    eml: 'Email',
+  };
+  return map[extension] ?? 'Document';
+}
+
+function buildUploadKeywords(baseName, extension, detectedType) {
+  const words = String(baseName)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(' ')
+    .filter(word => word.length > 2);
+  return [...new Set([...words, detectedType.toLowerCase(), extension].filter(Boolean))].join(', ');
+}
+
+function buildUploadDocumentNumber(extension) {
+  const now = new Date();
+  const year = now.getFullYear();
+  const stamp = `${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
+  return `DOC-${year}-${stamp}${extension ? '-' + extension.toUpperCase() : ''}`;
+}
+// UI-REDESIGN END
+
+clearSelectedFile = function() {
+  document.getElementById('drop-zone')?.style.setProperty('display', 'block');
+  document.getElementById('file-selected-section')?.style.setProperty('display', 'none');
+  const input = document.getElementById('file-input');
+  if (input) input.value = '';
+  const btn = document.getElementById('upload-submit-btn');
+  if (btn) btn.disabled = true;
+  setProgress(0, '');
+  document.getElementById('upload-progress-bar')?.style.setProperty('display', 'none');
+};
+
+submitSingleFile = async function(form) {
+  const fileInput = document.getElementById('file-input');
+  const file = fileInput?.files?.[0];
+  if (!file) {
+    toast('Please choose one file first.', 'error');
+    return;
+  }
+
+  let folderId = _currentFolderId;
+  if (!folderId) folderId = document.getElementById('folder-select-visible')?.value ?? '';
+  if (!folderId) {
+    toast('Please select a target folder before uploading.', 'error');
+    return;
+  }
+
+  const fd = new FormData();
+  fd.append('file', file, file.name);
+  fd.append('folder_id', folderId);
+
+  const btn = document.getElementById('upload-submit-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="dms-spinner"></span> Extracting OCR';
+  setProgress(8, 'Uploading temporary file…');
+
+  try {
+    const prepared = await prepareUploadWithProgress(fd);
+    _preparedUpload = prepared;
+    fillSaveFileModal(form, prepared);
+    closeModal('upload-modal');
+    openModal('save-file-modal');
+    setProgress(0, '');
+  } catch (err) {
+    toast('Upload preparation failed: ' + (err.message ?? 'Unknown error'), 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="bi bi-stars me-1"></i>Extract OCR';
+  }
+};
+
+function prepareUploadWithProgress(fd) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API}/files/prepare`);
+    Object.entries(authHeaders()).forEach(([name, value]) => xhr.setRequestHeader(name, value));
+    xhr.upload.addEventListener('progress', event => {
+      if (!event.lengthComputable) return;
+      const percent = Math.max(8, Math.round((event.loaded / event.total) * 70));
+      setProgress(percent, `Uploading temporary file… ${percent}%`);
+    });
+    xhr.addEventListener('load', () => {
+      const result = JSON.parse(xhr.responseText || '{}');
+      if (xhr.status >= 200 && xhr.status < 300) {
+        setProgress(100, 'OCR/indexing ready for review.');
+        resolve(result);
+      } else {
+        reject({ status: xhr.status, message: result.message ?? 'Prepare upload failed', errors: result.errors });
+      }
+    });
+    xhr.addEventListener('error', () => reject({ message: 'Network error during upload preparation' }));
+    xhr.send(fd);
+  });
+}
+
+function fillSaveFileModal(uploadForm, prepared) {
+  const fd = new FormData(uploadForm);
+  const copy = (source, target) => {
+    const el = document.getElementById(target);
+    if (el) el.value = fd.get(source) ?? '';
+  };
+
+  document.getElementById('prepared-upload-id').value = prepared.temp_upload_id;
+  document.getElementById('prepared-folder-id').value = prepared.file?.folder_id ?? '';
+  document.getElementById('prepared-file-name').textContent = prepared.file?.name ?? '—';
+  document.getElementById('prepared-ocr-status').textContent = prepared.ocr?.status ?? 'skipped';
+  document.getElementById('prepared-ocr-source').textContent = prepared.ocr?.source ?? 'unsupported';
+  document.getElementById('prepared-ocr-words').textContent = prepared.ocr?.word_count ?? 0;
+
+  copy('name', 'save-name');
+  copy('document_number', 'save-document-number');
+  copy('classification', 'save-classification');
+  copy('status', 'save-status');
+  copy('tags', 'save-tags');
+  copy('description', 'save-description');
+  copy('remarks', 'save-remarks');
+  document.getElementById('save-ocr-text').value = prepared.ocr?.text ?? '';
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const saveForm = document.getElementById('save-file-form');
+  if (!saveForm) return;
+  saveForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const btn = document.getElementById('save-file-submit-btn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="dms-spinner"></span> Saving';
+    const fd = new FormData(saveForm);
+    if (!fd.get('keywords')) fd.set('keywords', fd.get('tags') ?? '');
+    try {
+      const result = await api('POST', '/files/commit', fd, true);
+      toast(result.message ?? 'File saved.');
+      closeModal('save-file-modal');
+      setTimeout(() => window.location.reload(), 800);
+    } catch (err) {
+      toast('Save failed: ' + (err.message ?? 'Unknown error'), 'error');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-save me-1"></i>Save File';
+    }
+  });
+});
+
+function backToUploadFromSave() {
+  closeModal('save-file-modal');
+  openModal('upload-modal');
+}
+
+async function cancelPreparedUpload() {
+  const tempId = document.getElementById('prepared-upload-id')?.value;
+  if (tempId) {
+    try { await api('DELETE', `/files/prepare/${encodeURIComponent(tempId)}`); } catch {}
+  }
+  _preparedUpload = null;
+  closeModal('save-file-modal');
+}
+
+wireSearchAutocomplete = function() {
+  // Search is now handled inline on My Documents. Standalone search autocomplete is intentionally disabled.
+};
+
+wireSaveSearch = function() {
+  // Saved standalone searches were removed from the active UI.
+};
+// UI-REDESIGN END
+
+// UI-REDESIGN START: persistent My Documents advanced search panel
+function toggleDocumentsAdvancedSearch() {
+  const panel = document.getElementById('documentsAdvancedSearch');
+  const button = document.getElementById('documentsAdvancedSearchToggle');
+  if (!panel) return;
+  const isHidden = panel.style.display === 'none' || getComputedStyle(panel).display === 'none';
+  panel.style.display = isHidden ? 'block' : 'none';
+  if (button) button.setAttribute('aria-expanded', String(isHidden));
+}
+// UI-REDESIGN END
+
 /* Expose new functions to global scope */
 window.switchTab = window.switchTab || function(){};
 window.openUploadModal   = openUploadModal;   // expose the REAL function (defined above)
+window.openUploadPicker  = openUploadPicker;
 window.closeModal           = closeModal;
 window.closeOnOverlay       = closeOnOverlay;
 window.setUploadTab         = setUploadTab;
@@ -1876,6 +2172,9 @@ window.checkFileId          = checkFileId;
 window.resetIdStatus        = resetIdStatus;
 window.loadCustomFields     = loadCustomFields;
 window.removeMultiFile      = removeMultiFile;
+window.backToUploadFromSave = backToUploadFromSave;
+window.cancelPreparedUpload = cancelPreparedUpload;
+window.toggleDocumentsAdvancedSearch = toggleDocumentsAdvancedSearch;
 window.openNewFolderModal   = openNewFolderModal;
 window.submitNewFolder      = submitNewFolder;
 window.openShareModal       = openShareModalV2;

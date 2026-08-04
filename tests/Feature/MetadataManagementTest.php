@@ -167,12 +167,10 @@ class MetadataManagementTest extends TestCase
 
     public function test_advanced_search_filters_by_structured_metadata(): void
     {
-        $this->file->setMeta('category', 'Contracts');
-        $this->file->setMeta('department', 'Legal');
         $this->file->setMeta('classification', 'restricted');
 
         $this->actingAs($this->admin, 'sanctum')
-            ->get('/search/advanced?category=Contracts&department=Legal&classification=restricted')
+            ->get(route('documents.index', ['classification' => 'restricted']))
             ->assertOk()
             ->assertSee('metadata-source.txt');
     }

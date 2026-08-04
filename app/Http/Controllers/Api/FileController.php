@@ -9,7 +9,10 @@ use App\Services\{CheckInOutService, DocumentApprovalService, DocumentSharingSer
 use App\Support\UserDataScope;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\URL;
 
 class FileController extends Controller
@@ -30,9 +33,13 @@ class FileController extends Controller
         $this->authorize('create', File::class);
 
         $folder = Folder::findOrFail($request->folder_id);
-        $this->authorize('view', $folder);
+        $folder = UserDataScope::resolveUploadTargetFolder($request->user(), $folder);
+        // UI-REDESIGN: upload target hierarchy guard
+        abort_unless(UserDataScope::canUploadToFolder($request->user(), $folder), 403);
 
-        $result = $this->svc->upload($request->file('file'), $request->all(), $request->user()->id);
+        $payload = $request->all();
+        $payload['folder_id'] = $folder->id;
+        $result = $this->svc->upload($request->file('file'), $payload, $request->user()->id);
         if (!$result['file']) {
             return response()->json([
                 'message'     => $result['error'] ?? 'No supported files were found in the archive.',
@@ -54,12 +61,174 @@ class FileController extends Controller
         ], $result['is_duplicate'] ? 200 : 201);
     }
 
+    // UI-REDESIGN START: prepare OCR before final save
+    public function prepareUpload(Request $request): JsonResponse
+    {
+        $this->authorize('create', File::class);
+
+        $allowed = implode(',', array_values(array_diff(explode(',', UploadFileRequest::ALLOWED_EXTENSIONS), ['zip'])));
+        $validated = $request->validate([
+            'file'      => ['required', 'file', 'max:'.UploadFileRequest::MAX_FILE_KILOBYTES, 'mimes:'.$allowed],
+            'folder_id' => ['required', 'exists:folders,id'],
+        ]);
+
+        $folder = Folder::findOrFail($validated['folder_id']);
+        $folder = UserDataScope::resolveUploadTargetFolder($request->user(), $folder);
+        abort_unless(UserDataScope::canUploadToFolder($request->user(), $folder), 403);
+
+        $uploaded = $request->file('file');
+        $extension = strtolower($uploaded->getClientOriginalExtension());
+        $tempId = (string) Str::uuid();
+        $tempPath = sprintf('temp_uploads/%s/%s.%s', $request->user()->id, $tempId, $extension ?: 'bin');
+
+        $stored = Storage::disk(config('filesystems.default'))->put($tempPath, file_get_contents($uploaded->getRealPath()));
+        if (! $stored) {
+            return response()->json(['message' => 'The temporary upload could not be saved.'], 500);
+        }
+
+        $absolutePath = Storage::disk(config('filesystems.default'))->path($tempPath);
+        $ocrMeta = $this->textExtractionService->extractPath($absolutePath, $extension);
+        $detectedType = $this->detectDocumentType($extension, $uploaded->getMimeType());
+
+        Cache::put($this->preparedUploadCacheKey($tempId), [
+            'user_id'       => $request->user()->id,
+            'folder_id'     => $folder->id,
+            'path'          => $tempPath,
+            'original_name' => $uploaded->getClientOriginalName(),
+            'mime_type'     => $uploaded->getMimeType(),
+            'extension'     => $extension,
+            'size'          => $uploaded->getSize(),
+            'detected_type' => $detectedType,
+            'ocr'           => $ocrMeta,
+        ], now()->addHour());
+
+        return response()->json([
+            'temp_upload_id' => $tempId,
+            'file' => [
+                'name'          => $uploaded->getClientOriginalName(),
+                'size'          => $uploaded->getSize(),
+                'mime_type'     => $uploaded->getMimeType(),
+                'detected_type' => $detectedType,
+                'folder_id'     => $folder->id,
+                'folder_name'   => $folder->name,
+            ],
+            'ocr' => [
+                'status'     => $ocrMeta['ocr_status'] ?? 'skipped',
+                'source'     => $ocrMeta['ocr_source'] ?? 'unsupported',
+                'engine'     => $ocrMeta['ocr_engine'] ?? null,
+                'word_count' => (int) ($ocrMeta['word_count'] ?? 0),
+                'text'       => $ocrMeta['ocr_text'] ?? '',
+                'error'      => $ocrMeta['ocr_error'] ?? null,
+            ],
+        ]);
+    }
+
+    public function commitPreparedUpload(Request $request): JsonResponse
+    {
+        $this->authorize('create', File::class);
+
+        $validated = $request->validate([
+            'temp_upload_id'  => ['required', 'string'],
+            'folder_id'        => ['nullable', 'exists:folders,id'],
+            'name'             => ['required', 'string', 'max:255'],
+            'description'      => ['nullable', 'string', 'max:2000'],
+            'tags'             => ['nullable', 'string', 'max:500'],
+            'keywords'         => ['nullable', 'string', 'max:500'],
+            'document_number'  => ['nullable', 'string', 'max:100'],
+            'classification'   => ['nullable', 'string', 'max:100'],
+            'status'           => ['nullable', 'string', 'max:100'],
+            'remarks'          => ['nullable', 'string', 'max:2000'],
+            'ocr_text'         => ['nullable', 'string', 'max:100000'],
+        ]);
+
+        $tempId = $validated['temp_upload_id'];
+        $prepared = Cache::get($this->preparedUploadCacheKey($tempId));
+        if (! $prepared || (int) ($prepared['user_id'] ?? 0) !== $request->user()->id) {
+            return response()->json(['message' => 'This prepared upload has expired. Please select the file again.'], 422);
+        }
+
+        if (! Storage::disk(config('filesystems.default'))->exists($prepared['path'])) {
+            Cache::forget($this->preparedUploadCacheKey($tempId));
+            return response()->json(['message' => 'The prepared upload file is no longer available.'], 422);
+        }
+
+        $folder = Folder::findOrFail($validated['folder_id'] ?? $prepared['folder_id']);
+        $folder = UserDataScope::resolveUploadTargetFolder($request->user(), $folder);
+        abort_unless(UserDataScope::canUploadToFolder($request->user(), $folder), 403);
+
+        $absolutePath = Storage::disk(config('filesystems.default'))->path($prepared['path']);
+        $uploadedFile = new UploadedFile($absolutePath, $prepared['original_name'], $prepared['mime_type'] ?? null, null, true);
+        $ocrText = trim((string) ($validated['ocr_text'] ?? ''));
+        $payload = [
+            'folder_id'        => $folder->id,
+            'name'             => $validated['name'],
+            'document_type'    => $prepared['detected_type'] ?? 'Document',
+            'description'      => $validated['description'] ?? null,
+            'tags'             => $validated['tags'] ?? null,
+            'keywords'         => $validated['keywords'] ?? ($validated['tags'] ?? null),
+            'document_number'  => $validated['document_number'] ?? null,
+            'classification'   => $validated['classification'] ?? null,
+            'status'           => $validated['status'] ?? 'active',
+            'remarks'          => $validated['remarks'] ?? null,
+            'file_date'        => now()->toDateString(),
+            'owner_name'       => $request->user()->name,
+            'upload_type'      => 'single',
+            'source_path'      => $prepared['original_name'],
+        ];
+
+        $result = $this->svc->upload($uploadedFile, $payload, $request->user()->id);
+        if (! $result['file']) {
+            return response()->json(['message' => $result['error'] ?? 'The file could not be saved.'], 422);
+        }
+
+        $file = $result['file'];
+        $file->setMetaBatch([
+            'ocr_text'         => $ocrText !== '' ? $ocrText : ($prepared['ocr']['ocr_text'] ?? null),
+            'ocr_status'       => $ocrText !== '' ? 'completed' : ($prepared['ocr']['ocr_status'] ?? 'skipped'),
+            'ocr_source'       => $prepared['ocr']['ocr_source'] ?? null,
+            'ocr_engine'       => $prepared['ocr']['ocr_engine'] ?? null,
+            'word_count'       => (string) str_word_count($ocrText !== '' ? $ocrText : (string) ($prepared['ocr']['ocr_text'] ?? '')),
+            'ocr_processed_at' => now()->toIso8601String(),
+        ]);
+        (new AutoIndexJob($file->fresh(['metadata', 'customFieldValues'])))->handle();
+
+        ActivityLog::record('upload', $file, [
+            'is_duplicate'   => $result['is_duplicate'],
+            'is_new_version' => $result['is_new_version'],
+            'prepared'       => true,
+        ]);
+
+        Storage::disk(config('filesystems.default'))->delete($prepared['path']);
+        Cache::forget($this->preparedUploadCacheKey($tempId));
+
+        return response()->json([
+            'data'           => $this->formatFile($file->fresh(['metadata'])),
+            'is_duplicate'   => $result['is_duplicate'],
+            'is_new_version' => $result['is_new_version'],
+            'message'        => $result['is_duplicate'] ? 'Duplicate detected.' : ($result['is_new_version'] ? 'New version uploaded.' : 'File saved.'),
+        ], $result['is_duplicate'] ? 200 : 201);
+    }
+
+    public function cancelPreparedUpload(Request $request, string $tempUploadId): JsonResponse
+    {
+        $prepared = Cache::get($this->preparedUploadCacheKey($tempUploadId));
+        if ($prepared && (int) ($prepared['user_id'] ?? 0) === $request->user()->id) {
+            Storage::disk(config('filesystems.default'))->delete($prepared['path']);
+            Cache::forget($this->preparedUploadCacheKey($tempUploadId));
+        }
+
+        return response()->json(['message' => 'Prepared upload cancelled.']);
+    }
+    // UI-REDESIGN END
+
     public function uploadBatch(UploadBatchRequest $request): JsonResponse
     {
         $this->authorize('create', File::class);
 
         $rootFolder = Folder::findOrFail($request->integer('folder_id'));
-        $this->authorize('view', $rootFolder);
+        $rootFolder = UserDataScope::resolveUploadTargetFolder($request->user(), $rootFolder);
+        // UI-REDESIGN: upload target hierarchy guard
+        abort_unless(UserDataScope::canUploadToFolder($request->user(), $rootFolder), 403);
         $uploadedFiles = $request->file('files', []);
         $relativePaths = $request->input('relative_paths', []);
 
@@ -167,6 +336,27 @@ class FileController extends Controller
 
         return $current;
     }
+
+    // UI-REDESIGN START: prepared upload helpers
+    private function preparedUploadCacheKey(string $tempUploadId): string
+    {
+        return 'dms_prepared_upload_'.$tempUploadId;
+    }
+
+    private function detectDocumentType(?string $extension, ?string $mimeType = null): string
+    {
+        return match (strtolower((string) $extension)) {
+            'pdf' => 'PDF',
+            'doc', 'docx' => 'Word',
+            'xls', 'xlsx', 'csv' => 'Excel',
+            'ppt', 'pptx' => 'PowerPoint',
+            'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tif', 'tiff', 'webp' => 'Image',
+            'txt', 'log' => 'Text',
+            'msg', 'eml' => 'Email',
+            default => str_contains((string) $mimeType, 'image/') ? 'Image' : 'Document',
+        };
+    }
+    // UI-REDESIGN END
 
     private function formatBatch(BulkUploadBatch $batch): array
     {

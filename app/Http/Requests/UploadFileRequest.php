@@ -71,9 +71,17 @@ class UploadFileRequest extends FormRequest
     {
         $validator->after(function ($validator) {
             $folder = Folder::find($this->input('folder_id'));
-            if (!$folder || !UserDataScope::canAccessFolder($this->user(), $folder)) {
+            // UI-REDESIGN START: upload target hierarchy guard
+            try {
+                $resolvedFolder = $folder ? UserDataScope::resolveUploadTargetFolder($this->user(), $folder) : null;
+            } catch (\Illuminate\Validation\ValidationException) {
+                $resolvedFolder = null;
+            }
+
+            if (!$resolvedFolder || !UserDataScope::canUploadToFolder($this->user(), $resolvedFolder)) {
                 $validator->errors()->add('folder_id', 'You do not have access to this folder.');
             }
+            // UI-REDESIGN END
 
             // UI-REDESIGN START: server-enforced document identifier uniqueness
             $documentId = trim((string) $this->input('file_id'));

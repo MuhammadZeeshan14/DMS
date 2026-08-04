@@ -7,7 +7,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
-use ZipArchive;
 
 class UploadAndIndexingTest extends TestCase
 {
@@ -36,7 +35,7 @@ class UploadAndIndexingTest extends TestCase
     }
 
     // UI-REDESIGN START: upload and indexing regression coverage
-    public function test_multiple_upload_creates_a_completed_tracked_batch(): void
+    public function test_batch_upload_endpoint_is_removed_from_active_api(): void
     {
         $response = $this->actingAs($this->employee, 'sanctum')->post('/api/v1/files/batch', [
             'files' => [
@@ -50,19 +49,11 @@ class UploadAndIndexingTest extends TestCase
             'reference_number' => 'REF-BATCH-001',
         ], ['Accept' => 'application/json']);
 
-        $response->assertCreated()
-            ->assertJsonPath('data.status', 'completed')
-            ->assertJsonPath('data.processed_files', 2)
-            ->assertJsonPath('data.failed_files', 0);
-
-        $this->assertDatabaseCount('files', 2);
-        $this->assertDatabaseHas('bulk_upload_batches', ['status' => 'completed', 'total_files' => 2]);
-        $this->assertDatabaseCount('bulk_upload_items', 2);
-        $this->assertDatabaseHas('files_metadata', ['meta_key' => 'reference_number', 'meta_value' => 'REF-BATCH-001']);
-        $this->assertDatabaseCount('search_index', 2);
+        $response->assertStatus(405);
+        $this->assertDatabaseCount('files', 0);
     }
 
-    public function test_folder_upload_preserves_the_relative_folder_hierarchy(): void
+    public function test_folder_upload_endpoint_is_removed_from_active_api(): void
     {
         $response = $this->actingAs($this->employee, 'sanctum')->post('/api/v1/files/batch', [
             'files' => [UploadedFile::fake()->createWithContent('policy.txt', 'folder upload content')],
@@ -72,11 +63,42 @@ class UploadAndIndexingTest extends TestCase
             'upload_type' => 'folder',
         ], ['Accept' => 'application/json']);
 
-        $response->assertCreated()->assertJsonPath('data.processed_files', 1);
+        $response->assertStatus(405);
+        $this->assertDatabaseMissing('folders', ['parent_id' => $this->folder->id, 'name' => 'Handbook']);
+    }
 
-        $handbook = Folder::where('parent_id', $this->folder->id)->where('name', 'Handbook')->firstOrFail();
-        $hr = Folder::where('parent_id', $handbook->id)->where('name', 'HR')->firstOrFail();
-        $this->assertDatabaseHas('files', ['folder_id' => $hr->id, 'name' => 'policy.txt']);
+    public function test_prepare_upload_extracts_text_before_final_save_and_commit_stores_edits(): void
+    {
+        $prepare = $this->actingAs($this->employee, 'sanctum')->post('/api/v1/files/prepare', [
+            'file' => UploadedFile::fake()->createWithContent('prepared.txt', 'prepared OCR text'),
+            'folder_id' => $this->folder->id,
+        ], ['Accept' => 'application/json']);
+
+        $prepare->assertOk()
+            ->assertJsonPath('ocr.status', 'completed')
+            ->assertJsonPath('ocr.text', 'prepared OCR text');
+        $this->assertDatabaseCount('files', 0);
+
+        $commit = $this->actingAs($this->employee, 'sanctum')->post('/api/v1/files/commit', [
+            'temp_upload_id' => $prepare->json('temp_upload_id'),
+            'folder_id' => $this->folder->id,
+            'name' => 'Prepared Final Document',
+            'description' => 'Prepared description',
+            'tags' => 'prepared,ocr',
+            'document_number' => 'DOC-PREP-001',
+            'classification' => 'internal',
+            'status' => 'active',
+            'remarks' => 'Reviewed before save',
+            'ocr_text' => 'edited searchable OCR text',
+        ], ['Accept' => 'application/json']);
+
+        $commit->assertCreated()
+            ->assertJsonPath('data.name', 'Prepared Final Document');
+
+        $file = File::latest('id')->firstOrFail();
+        $this->assertDatabaseHas('files_metadata', ['file_id' => $file->id, 'meta_key' => 'ocr_text', 'meta_value' => 'edited searchable OCR text']);
+        $this->assertDatabaseHas('files_metadata', ['file_id' => $file->id, 'meta_key' => 'document_number', 'meta_value' => 'DOC-PREP-001']);
+        $this->assertStringContainsString('edited searchable OCR text', SearchIndex::where('file_id', $file->id)->value('searchable_text'));
     }
 
     public function test_single_upload_indexes_extended_srs_metadata(): void
@@ -124,32 +146,34 @@ class UploadAndIndexingTest extends TestCase
             ->assertJsonValidationErrors('file_id');
     }
 
-    public function test_zip_upload_processes_supported_entries_and_skips_unsafe_paths(): void
+    public function test_employee_upload_is_saved_to_own_employee_folder(): void
     {
-        $zipPath = sys_get_temp_dir().'/dms_test_zip_'.uniqid().'.zip';
-        $archive = new ZipArchive();
-        $archive->open($zipPath, ZipArchive::CREATE);
-        $archive->addFromString('documents/inside.txt', 'indexed archive content');
-        $archive->addFromString('../escape.txt', 'must not escape');
-        $archive->close();
+        $root = Folder::whereNull('parent_id')->where('name', 'A Hamson')->firstOrFail();
+        $financeFolder = Folder::where('parent_id', $root->id)->where('name', 'Finance')->firstOrFail();
+        $accountsFolder = Folder::where('parent_id', $financeFolder->id)->where('name', 'Accounts')->firstOrFail();
+        $accountsOfficer = Employee::where('email', 'hamson.accounts.officer@dms.local')->firstOrFail();
+        $employeeFolder = Folder::where('parent_id', $accountsFolder->id)->where('name', $accountsOfficer->name)->firstOrFail();
 
-        try {
-            $response = $this->actingAs($this->employee, 'sanctum')->post('/api/v1/files', [
-                'file' => new UploadedFile($zipPath, 'documents.zip', 'application/zip', null, true),
-                'folder_id' => $this->folder->id,
-                'name' => 'Document Archive',
-                'document_type' => 'Other',
-                'upload_type' => 'zip',
-            ], ['Accept' => 'application/json']);
+        $response = $this->actingAs($accountsOfficer, 'sanctum')->post('/api/v1/files', [
+            'file' => UploadedFile::fake()->createWithContent('accounts-note.txt', 'accounts private content'),
+            'folder_id' => $financeFolder->id,
+            'name' => 'Accounts Note',
+            'document_type' => 'Text',
+        ], ['Accept' => 'application/json']);
 
-            $response->assertCreated()
-                ->assertJsonPath('zip_results.success', 1)
-                ->assertJsonPath('zip_results.skipped', 1);
-            $this->assertDatabaseCount('files', 1);
-            $this->assertDatabaseHas('files_metadata', ['meta_key' => 'source_path', 'meta_value' => 'documents/inside.txt']);
-        } finally {
-            @unlink($zipPath);
-        }
+        $response->assertCreated();
+        $file = File::findOrFail($response->json('data.id'));
+        $this->assertSame($employeeFolder->id, $file->folder_id);
+    }
+
+    public function test_zip_upload_is_no_longer_accepted_by_prepare_flow(): void
+    {
+        $this->actingAs($this->employee, 'sanctum')->post('/api/v1/files/prepare', [
+            'file' => UploadedFile::fake()->createWithContent('documents.zip', 'not a real zip'),
+            'folder_id' => $this->folder->id,
+        ], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('file');
     }
     // UI-REDESIGN END
 }

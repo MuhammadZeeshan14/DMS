@@ -8,7 +8,6 @@ use App\Http\Controllers\DocumentCommentController;
 use App\Http\Controllers\ExternalDocumentLinkController;
 use App\Http\Controllers\FileController;
 use App\Http\Controllers\Api\FolderController;
-use App\Http\Controllers\SearchController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ActivityLogController;
@@ -248,13 +247,6 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::post('/approvals/{approval}/revision', [FileController::class, 'requestRevision'])->name('approvals.revision');
     // UI-REDESIGN END
 
-    // Search
-    Route::get('/search',                      [SearchController::class, 'basic'])->name('search.basic');
-    Route::get('/search/advanced',             [SearchController::class, 'advanced'])->name('search.advanced');
-    Route::get('/search/saved',                [SearchController::class, 'saved'])->name('search.saved');
-    Route::post('/search/save',                [SearchController::class, 'saveSearch'])->name('search.save');
-    Route::delete('/search/saved/{savedSearch}',[SearchController::class, 'destroySaved'])->name('search.saved.destroy');
-    Route::get('/search/suggest',              [SearchController::class, 'suggest'])->name('search.suggest');
     // Explicit folder mutation routes (web layer proxies to API controller).
     // We do NOT use Route::resource / Route::apiResource here because the
     // FolderController is an API-only controller (no create/edit Blade views)

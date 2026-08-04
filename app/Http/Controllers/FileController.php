@@ -129,11 +129,15 @@ class FileController extends Controller
         $this->authorize('create', File::class);
 
         $folder = Folder::findOrFail($request->folder_id);
-        $this->authorize('view', $folder);
+        $folder = \App\Support\UserDataScope::resolveUploadTargetFolder($request->user(), $folder);
+        // UI-REDESIGN: upload target hierarchy guard
+        abort_unless(\App\Support\UserDataScope::canUploadToFolder($request->user(), $folder), 403);
 
+        $payload = $request->validated();
+        $payload['folder_id'] = $folder->id;
         $result = $this->uploadService->upload(
             uploadedFile: $request->file('file'),
-            data:         $request->validated(),
+            data:         $payload,
             uploadedBy:   Auth::id()
         );
 
@@ -151,11 +155,11 @@ class FileController extends Controller
                 'message'        => $result['is_duplicate']
                     ? 'Duplicate detected — returning existing file.'
                     : ($result['is_new_version'] ? 'New version uploaded.' : 'File uploaded successfully.'),
-                'redirect'       => route('folder.show', $request->folder_id),
+                'redirect'       => route('folder.show', $folder->id),
             ]);
         }
 
-        return redirect()->route('folder.show', $request->folder_id)
+        return redirect()->route('folder.show', $folder->id)
             ->with('success', 'File uploaded successfully.');
     }
 

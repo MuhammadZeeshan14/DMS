@@ -475,3 +475,69 @@ This increment adds idempotent master data for realistic local/demo testing of o
 - Production Vite build verified with generated CSS/JS manifest entries.
 - Blade compilation and route registration verified.
 - Login inspected in light and dark themes at desktop width and at 375px; the mobile page has no horizontal overflow.
+
+## DMS UI and hierarchy access update
+
+This increment aligns the app with the requested document-management hierarchy image while preserving routes, controllers, schema, and existing upload/search contracts.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `resources/views/layouts/app.blade.php` | App shell/navigation | Replaces the crowded sidebar with Dashboard, Notifications, My Documents, Recent Files, My Activity, Reports, and Archieve; keeps Employees/Organizations/Roles visible only for Admin; moves account/profile/sign out controls to the top-right topbar; removes topbar Upload/New Folder. | requested DMS hierarchy application shell; requested sidebar navigation; account controls moved to topbar |
+| `resources/views/dashboard/index.blade.php` | Dashboard UI | Removes Dashboard upload/search/new-folder entry points and points users to My Documents for document operations. | dashboard upload/search moved to My Documents; dashboard search/upload entry points moved to My Documents |
+| `resources/views/documents/index.blade.php` | My Documents UI | Renames the workspace to My Documents, adds Upload in the page header, and adds inline scoped document search. Employee users do not see folder creation controls. | My Documents upload and search workspace heading; My Documents scoped search results; employee folder creation UI restriction |
+| `database/seeders/MasterDataSeeder.php` | Master data | Replaces the broad demo-enterprise seed with the A Hamson organization/company/office/department/sub-department hierarchy, 12 scoped users, predictable credentials, and folder-tree grants. | A Hamson hierarchy master data seeder |
+| `app/Support/UserDataScope.php` | Access model | Centralizes Admin/Manager/Employee file and folder visibility, upload target resolution, upload placement, and folder-management restrictions according to the hierarchy image. | hierarchy global administrator check; hierarchy file visibility; hierarchy folder visibility; upload hierarchy guard; hierarchy upload target resolver; employee folder creation restriction |
+| `app/Policies/FolderPolicy.php` | Folder authorization | Routes folder creation/update/delete/copy through hierarchy-aware guards so Employee-role users cannot create/manage folders. | employee folder creation restriction; hierarchy folder management guard |
+| `app/Http/Requests/UploadFileRequest.php` and `app/Http/Requests/UploadBatchRequest.php` | Upload validation | Validates the resolved hierarchy upload target and blocks folder-upload creation where the user cannot create folders. | upload target hierarchy guard; folder upload creation hierarchy guard |
+| `app/Http/Controllers/Api/FileController.php` and `app/Http/Controllers/FileController.php` | Upload handling | Resolves the final hierarchy folder before saving, so employee uploads land in their own sub-department folder. | upload target hierarchy guard |
+| `app/Http/Controllers/Api/FolderController.php` | Folder API | Rejects folder creation when the user's hierarchy level does not permit it. | employee folder creation restriction |
+| `app/Http/Controllers/DocumentController.php` | My Documents search | Adds scoped inline search over visible files only, matching title/type/folder/metadata. | My Documents inline scoped search |
+| `tests/Feature/MasterDataSeederTest.php`, `tests/Feature/FolderManagementTest.php`, `tests/Feature/UploadAndIndexingTest.php`, `tests/Feature/DocumentsPageSearchTest.php` | Regression coverage | Covers A Hamson seed/idempotency, hierarchy visibility, Employee folder-create rejection, upload placement, and scoped My Documents search. | A Hamson hierarchy seeder regression coverage; My Documents scoped search regression coverage |
+
+## Employee-name folder hierarchy refinement
+
+This increment updates the storage hierarchy to `company → department → sub-department → employee name → files uploaded by the employee`.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `database/seeders/MasterDataSeeder.php` | Folder hierarchy | Creates employee-name folders under each employee's sub-department folder and grants access to the employee, department manager, and company manager. | employee-name folders under sub-departments |
+| `app/Support/UserDataScope.php` | Upload placement | Resolves employee uploads to the uploader's employee-name folder, falling back to sub-department only if the employee folder does not exist. | employee upload resolves to employee-name folder |
+| `tests/Feature/MasterDataSeederTest.php` and `tests/Feature/UploadAndIndexingTest.php` | Regression coverage | Verifies employee-name folders exist and employee uploads are saved to the uploader's folder. | A Hamson hierarchy seeder regression coverage; upload and indexing regression coverage |
+
+## Employee My Documents folder entry visibility
+
+This increment fixes the My Documents landing page for employee/officer users whose assigned folder is nested below company, department, and sub-department folders. The page now shows the first folder the user can access instead of only root-level folders, so employees can enter their own employee-name folder without broadening their access to other folders.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `app/Http/Controllers/DocumentController.php` | My Documents folder listing | Uses visible folder entry points for the landing page: Admin/Manager users still see the top hierarchy folder, while Employee users see their assigned employee-name folder directly. | employee-accessible folder entry points |
+| `resources/views/documents/index.blade.php` | My Documents empty state | Makes the empty-state guidance role-aware so employee users are not told to create folders. | role-aware empty folder guidance |
+| `tests/Feature/DocumentsPageSearchTest.php` | Regression coverage | Verifies the Marketing Officer sees their assigned folder on My Documents and does not see folder-creation actions. | My Documents scoped search regression coverage |
+
+## Upload and Documents search simplification
+
+This increment removes standalone search pages/routes from the active product flow, makes My Documents the only user-facing search surface, and replaces the upload modal with a single-file prepare/OCR-review/save workflow. The final document record is not created until the user clicks Save File.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `routes/web.php` and `routes/api.php` | Search/upload routes | Removes standalone search routes and active batch/folder upload API routes; adds single-file prepare, commit, and cancel endpoints. | single-file prepare, OCR review, and final save endpoints |
+| `app/Http/Controllers/Api/FileController.php` | Upload API | Adds temporary upload storage, OCR extraction before final save, editable OCR commit, and temporary cleanup while preserving hierarchy upload validation. | prepare OCR before final save; prepared upload helpers |
+| `app/Services/DocumentTextExtractionService.php` | OCR/indexing | Adds temporary file extraction for PDF, DOCX, TXT/CSV, images, and clear unsupported/skipped statuses. | temporary upload OCR extraction |
+| `app/Http/Controllers/DocumentController.php` | Documents search | Replaces generic `q` search with scoped metadata/OCR filters for title, keywords, document number, description, access level, status, remarks, OCR text, and dates. | My Documents metadata and OCR scoped search |
+| `resources/views/documents/index.blade.php` | Documents UI | Adds basic three-field search and inline advanced search panel. | inline basic and advanced metadata search |
+| `resources/views/upload/modal.blade.php` | Upload UI | Replaces multi-mode upload UI with compact single-file upload and OCR review/save modals. | compact single-file prepare upload modal; compact OCR review and final save modal |
+| `resources/js/dms.js` | Upload/search behavior | Routes Browse to the file picker, hides the browse box after selection, prepares temporary upload, opens Save File OCR review, commits final save, and disables standalone search JS. | single-file prepare upload and OCR review workflow; standalone search autocomplete removed |
+| `resources/css/dms.css` | Upload/search styling | Adds compact modal grid, sticky modal footer, and OCR summary card styling to keep the upload button visible. | compact single-file upload and OCR review modals |
+| `resources/views/help/index.blade.php` and `resources/views/dashboard/index.blade.php` | Navigation cleanup | Removes active links to old standalone search pages and points users to My Documents instead. | dashboard search/upload entry points moved to My Documents |
+| `resources/views/search/*.blade.php` | Removed search pages | Deletes obsolete standalone basic, advanced, and saved search views. | standalone search route removal regression coverage |
+| `tests/Feature/UploadAndIndexingTest.php`, `tests/Feature/DocumentsPageSearchTest.php`, `tests/Feature/SearchRouteRemovalTest.php`, `tests/Feature/OcrAndExtractionTest.php`, `tests/Feature/MetadataManagementTest.php` | Regression coverage | Covers prepare/commit upload, removed batch/folder/ZIP active API paths, route removal, scoped metadata/OCR search, and existing OCR/indexing behavior. | standalone search route removal regression coverage; My Documents scoped search regression coverage |
+
+## OCR tool installation and discovery
+
+This increment installs/configures the server OCR utilities needed for scanned PDF fallback extraction.
+
+| File | Area | Change and compatibility notes | Review tag |
+|---|---|---|---|
+| `tools/poppler/` | Local OCR utility | Adds Poppler for Windows so `pdftoppm` can rasterize scanned PDFs before OCR. | local OCR tool discovery for XAMPP |
+| `C:\Program Files\Tesseract-OCR\` | Server OCR utility | Installs Tesseract OCR 5.4 with English OCR support. This is outside the repo but used by the app runtime. | local OCR tool discovery for XAMPP |
+| `app/Services/DocumentTextExtractionService.php` | OCR service | Checks project-local Poppler and common Windows Tesseract install paths before falling back to system PATH, making XAMPP OCR more reliable. | local OCR tool discovery for XAMPP |

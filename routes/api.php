@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\Api\{ArchiveController, AuthController, BackupController, CategoryController, DocumentCommentController, ExternalDocumentLinkController, FileController, FolderController, HelpController, OrganizationController, EmployeeController, NotificationController, ReportController, SearchController};
+use App\Http\Controllers\Api\{ArchiveController, AuthController, BackupController, CategoryController, DocumentCommentController, ExternalDocumentLinkController, FileController, FolderController, HelpController, OrganizationController, EmployeeController, NotificationController, ReportController};
 use App\Support\UserDataScope;
 use Illuminate\Support\Facades\Route;
 
@@ -163,10 +163,11 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
 
     // Form 3 — Document Upload
     Route::middleware('permission:upload_files')->group(function () {
+        // UI-REDESIGN START: single-file prepare, OCR review, and final save endpoints
+        Route::post('/files/prepare', [FileController::class,'prepareUpload']);
+        Route::post('/files/commit', [FileController::class,'commitPreparedUpload']);
+        Route::delete('/files/prepare/{tempUploadId}', [FileController::class,'cancelPreparedUpload']);
         Route::post('/files', [FileController::class,'upload']);
-        // UI-REDESIGN START: multiple and folder upload endpoints
-        Route::post('/files/batch', [FileController::class,'uploadBatch']);
-        Route::get('/files/batches/{batch}', [FileController::class,'batchStatus']);
         Route::get('/files/check-id',   [\App\Http\Controllers\FileController::class,'checkId']);
         Route::get('/files/generate-id',[\App\Http\Controllers\FileController::class,'generateId']);
         // UI-REDESIGN END
@@ -243,9 +244,6 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
         return response()->json(['message'=>'Password changed. Please log in again.']);
     });
 
-    // Search (Basic + Advanced)
-    Route::get('/search', [SearchController::class,'index']);
-
     // UI-REDESIGN START: reports and analytics endpoint
     Route::get('/reports', [ReportController::class, 'index']);
     // UI-REDESIGN END
@@ -260,11 +258,6 @@ Route::prefix('v1')->middleware(['auth:sanctum','employee.active'])->group(funct
     Route::post('/files/{file}/release-legal-hold', [ArchiveController::class, 'releaseLegalHold']);
     Route::delete('/files/{file}/permanent-delete', [ArchiveController::class, 'permanentDelete']);
     // UI-REDESIGN END
-
-    // Saved Searches (FIXED: these routes were completely missing from the API)
-    Route::post('/search/save',             [SearchController::class,'store']);
-    Route::get('/search/saved',             [SearchController::class,'saved']);
-    Route::delete('/search/saved/{id}',     [SearchController::class,'destroy']);
 
     // UI-REDESIGN START: notification center endpoints
     Route::get('/notifications', [NotificationController::class, 'index']);

@@ -155,10 +155,30 @@ class FolderManagementTest extends TestCase
         $levelThree = $this->folder('Level 3', $levelTwo->id);
         $this->folder('Level 4', $levelThree->id);
 
-        $this->actingAs($this->admin, 'sanctum')
+        // UI-REDESIGN START: seeded hierarchy can exist before this test-created tree
+        $response = $this->actingAs($this->admin, 'sanctum')
             ->getJson('/api/v1/folders/tree')
-            ->assertOk()
-            ->assertJsonPath('data.0.children.0.children.0.children.0.name', 'Level 4');
+            ->assertOk();
+
+        $levelOneNode = collect($response->json('data'))->firstWhere('name', 'Level 1');
+        $this->assertSame('Level 4', data_get($levelOneNode, 'children.0.children.0.children.0.name'));
+        // UI-REDESIGN END
+    }
+
+    public function test_employee_cannot_create_folders_through_api(): void
+    {
+        // UI-REDESIGN START: employee folder creation restriction
+        $employee = Employee::where('email', 'hamson.accounts.officer@dms.local')->firstOrFail();
+        $root = Folder::whereNull('parent_id')->where('name', 'A Hamson')->firstOrFail();
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/v1/folders', [
+                'parent_id' => $root->id,
+                'name' => 'Employee Created Folder',
+                'visibility_scope' => 'dept',
+            ])
+            ->assertForbidden();
+        // UI-REDESIGN END
     }
     // UI-REDESIGN END
 

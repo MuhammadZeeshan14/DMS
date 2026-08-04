@@ -36,9 +36,23 @@ class UploadBatchRequest extends FormRequest
     {
         $validator->after(function ($validator) {
             $folder = Folder::find($this->input('folder_id'));
-            if (!$folder || !UserDataScope::canAccessFolder($this->user(), $folder)) {
+            // UI-REDESIGN START: upload target hierarchy guard
+            try {
+                $resolvedFolder = $folder ? UserDataScope::resolveUploadTargetFolder($this->user(), $folder) : null;
+            } catch (\Illuminate\Validation\ValidationException) {
+                $resolvedFolder = null;
+            }
+
+            if (!$resolvedFolder || !UserDataScope::canUploadToFolder($this->user(), $resolvedFolder)) {
                 $validator->errors()->add('folder_id', 'You do not have access to this folder.');
             }
+            // UI-REDESIGN END
+
+            // UI-REDESIGN START: folder upload creation hierarchy guard
+            if ($this->input('upload_type') === 'folder' && (!$resolvedFolder || !UserDataScope::canCreateFolderIn($this->user(), $resolvedFolder))) {
+                $validator->errors()->add('upload_type', 'You cannot create folders at this hierarchy level.');
+            }
+            // UI-REDESIGN END
 
             $paths = $this->input('relative_paths', []);
             if ($paths && count($paths) !== count($this->file('files', []))) {

@@ -1,11 +1,148 @@
 @extends('layouts.app')
-@section('title', 'All Documents')
-@section('page-title', 'All Documents')
+@section('title', 'My Documents')
+@section('page-title', 'My Documents')
 
 @section('content')
 
-{{-- UI-REDESIGN START: standardized document workspace heading --}}
-<x-ui.page-header title="Document library" kicker="Workspace" description="Browse folders, manage files, and keep organizational knowledge in one place." icon="bi-folder2-open" />
+@php
+    $currentUser = auth()->user();
+    $canUpload = $currentUser->hasPermission('upload_files');
+    // UI-REDESIGN START: employee folder creation UI restriction
+    $canFoldersInUi = $currentUser->hasPermission('manage_folders') && ! $currentUser->roles->contains('role_name', 'Employee');
+    // UI-REDESIGN END
+@endphp
+
+{{-- UI-REDESIGN START: My Documents upload and search workspace heading --}}
+<x-ui.page-header title="My Documents" kicker="Workspace" description="Browse your visible folders, upload files, and search scoped documents." icon="bi-folder2-open">
+    <x-slot name="actions">
+        @if($canUpload)
+            <button type="button" class="btn btn-primary" onclick="openUploadModal()">
+                <i class="bi bi-cloud-upload-fill me-1"></i>Upload
+            </button>
+        @endif
+    </x-slot>
+</x-ui.page-header>
+
+{{-- UI-REDESIGN START: inline basic and advanced metadata search --}}
+<form action="{{ route('documents.index') }}" method="GET" class="card border-0 shadow-sm mb-4 documents-search-card">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold" for="search-title">Document Title</label>
+                <input id="search-title" type="search" name="title" value="{{ request('title') }}" class="form-control" placeholder="Title">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold" for="search-keywords">Tags / Keywords</label>
+                <input id="search-keywords" type="search" name="keywords" value="{{ request('keywords') }}" class="form-control" placeholder="Tags or keywords">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold" for="search-document-number">Document Number</label>
+                <input id="search-document-number" type="search" name="document_number" value="{{ request('document_number') }}" class="form-control" placeholder="Document no.">
+            </div>
+        </div>
+
+        <div class="d-flex gap-2 flex-wrap mt-3">
+            <button type="submit" class="btn btn-primary"><i class="bi bi-search me-1"></i>Search</button>
+            {{-- UI-REDESIGN START: persistent inline advanced search toggle --}}
+            <button type="button" class="btn btn-outline" id="documentsAdvancedSearchToggle" onclick="toggleDocumentsAdvancedSearch()" aria-controls="documentsAdvancedSearch" aria-expanded="{{ collect(request()->only(['description','classification','status','remarks','ocr_text','date_from','date_to']))->filter()->isNotEmpty() ? 'true' : 'false' }}">
+                Advanced Search
+            </button>
+            {{-- UI-REDESIGN END --}}
+            @if(($documentSearchFilters ?? []) !== [])
+                <a href="{{ route('documents.index') }}" class="btn btn-outline">Clear</a>
+            @endif
+        </div>
+
+        <div id="documentsAdvancedSearch" class="mt-3" style="{{ collect(request()->only(['description','classification','status','remarks','ocr_text','date_from','date_to']))->filter()->isNotEmpty() ? '' : 'display:none' }}">
+            <div class="row g-2">
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold" for="search-description">Description / Summary</label>
+                    <input id="search-description" class="form-control" name="description" value="{{ request('description') }}" placeholder="Description">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold" for="search-classification">Access Level</label>
+                    <select id="search-classification" class="form-control form-select" name="classification">
+                        <option value="">Any</option>
+                        @foreach(['public' => 'Public', 'internal' => 'Internal', 'restricted' => 'Restricted', 'confidential' => 'Confidential'] as $value => $label)
+                            <option value="{{ $value }}" @selected(request('classification') === $value)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold" for="search-status">Status</label>
+                    <select id="search-status" class="form-control form-select" name="status">
+                        <option value="">Any</option>
+                        @foreach(['active' => 'Active', 'draft' => 'Draft', 'pending_approval' => 'Pending approval', 'approved' => 'Approved', 'rejected' => 'Rejected', 'superseded' => 'Superseded'] as $value => $label)
+                            <option value="{{ $value }}" @selected(request('status') === $value)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold" for="search-remarks">Remarks / Notes</label>
+                    <input id="search-remarks" class="form-control" name="remarks" value="{{ request('remarks') }}" placeholder="Remarks">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold" for="search-ocr">OCR / Indexed Text</label>
+                    <input id="search-ocr" class="form-control" name="ocr_text" value="{{ request('ocr_text') }}" placeholder="Search extracted text">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold" for="search-date-from">Date From</label>
+                    <input id="search-date-from" class="form-control" type="date" name="date_from" value="{{ request('date_from') }}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-semibold" for="search-date-to">Date To</label>
+                    <input id="search-date-to" class="form-control" type="date" name="date_to" value="{{ request('date_to') }}">
+                </div>
+            </div>
+        </div>
+    </div>
+</form>
+{{-- UI-REDESIGN END --}}
+
+{{-- UI-REDESIGN START: My Documents scoped search results --}}
+@if(($documentSearchFilters ?? []) !== [])
+<section class="mb-4">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <h6 class="fw-bold mb-0"><i class="bi bi-file-earmark-text text-primary me-2"></i>Search results</h6>
+        <span class="text-muted small">{{ $documentSearchResults?->total() ?? 0 }} match{{ ($documentSearchResults?->total() ?? 0) === 1 ? '' : 'es' }}</span>
+    </div>
+    @if(($documentSearchResults?->total() ?? 0) === 0)
+        <div class="dms-empty-state">
+            <i class="bi bi-search display-5 text-muted mb-3 d-block"></i>
+            <h5 class="fw-bold">No matching documents</h5>
+            <p class="text-muted">Try another title, folder name, document type, or metadata value.</p>
+        </div>
+    @else
+        <div class="card border-0 shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                    <tr>
+                        <th class="ps-3">Document</th>
+                        <th>Type</th>
+                        <th>Folder</th>
+                        <th>Uploaded By</th>
+                        <th class="text-end pe-3">Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach($documentSearchResults as $file)
+                        <tr>
+                            <td class="ps-3"><a href="{{ route('files.show', $file) }}" class="fw-semibold text-decoration-none">{{ $file->name }}</a></td>
+                            <td><span class="badge bg-secondary bg-opacity-10 text-secondary">{{ $file->document_type ?? 'Document' }}</span></td>
+                            <td class="text-muted small">{{ $file->folder?->name ?? 'No folder' }}</td>
+                            <td class="text-muted small">{{ $file->uploadedBy?->name ?? '—' }}</td>
+                            <td class="text-end pe-3"><a href="{{ route('files.show', $file) }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-eye"></i> View</a></td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+            </div>
+            <div class="p-3">{{ $documentSearchResults->links() }}</div>
+        </div>
+    @endif
+</section>
+@endif
 {{-- UI-REDESIGN END --}}
 
 {{-- Summary stats --}}
@@ -52,7 +189,7 @@
 {{-- Folder list --}}
 <div class="d-flex align-items-center justify-content-between mb-3">
     <h6 class="fw-bold mb-0"><i class="bi bi-folder2-open text-warning me-2"></i>All Folders</h6>
-    @if(auth()->user()->hasPermission('manage_folders'))
+    @if($canFoldersInUi)
     <a href="{{ route('folder.create') }}" class="btn btn-primary btn-sm">
         <i class="bi bi-folder-plus me-1"></i>New Folder
     </a>
@@ -63,9 +200,12 @@
 <div class="dms-empty-state">
     <i class="bi bi-folder2-open display-4 text-muted mb-3 d-block"></i>
     <h5 class="fw-bold">No folders yet</h5>
-    <p class="text-muted">Create your first folder to start organising documents.</p>
-    {{-- UI-REDESIGN: permission-aware empty folder action --}}
-    @if(auth()->user()->hasPermission('manage_folders'))
+    {{-- UI-REDESIGN START: role-aware empty folder guidance --}}
+    <p class="text-muted">
+        {{ $canFoldersInUi ? 'Create your first folder to start organising documents.' : 'No document folder has been assigned to your account yet.' }}
+    </p>
+    {{-- UI-REDESIGN END --}}
+    @if($canFoldersInUi)
     <a href="{{ route('folder.create') }}" class="btn btn-primary">
         <i class="bi bi-folder-plus me-2"></i>Create First Folder
     </a>
@@ -145,7 +285,7 @@
                                 <i class="bi bi-cloud-upload"></i>
                             </button>
                             @endif
-                            @if(auth()->user()->hasPermission('manage_folders'))
+                            @if($canFoldersInUi)
                             <button type="button" class="btn btn-sm btn-outline-secondary" title="Copy"
                                     onclick="openCopyFolderModal({{ $folder->id }}, @js($folder->name), {{ $folder->parent_id ?? 'null' }})">
                                 <i class="bi bi-copy"></i>

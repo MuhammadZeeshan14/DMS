@@ -2,7 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Models\{Company, Department, Employee, Office, Organization, Permission, Role, SubDepartment};
+use App\Models\{Company, Department, Employee, File, Folder, Organization, SubDepartment};
+use App\Support\UserDataScope;
 use Database\Seeders\MasterDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -12,50 +13,42 @@ class MasterDataSeederTest extends TestCase
 {
     use RefreshDatabase;
 
-    // UI-REDESIGN START: master data seeder regression coverage
-    public function test_master_data_seeder_creates_demo_enterprise_hierarchy_and_role_users(): void
+    // UI-REDESIGN START: A Hamson hierarchy seeder regression coverage
+    public function test_master_data_seeder_creates_ahamson_hierarchy_users_and_folders(): void
     {
         $this->seed();
 
-        $this->assertDatabaseHas('organizations', ['org_code' => 'DMS-DEMO', 'name' => 'DMS Pro Demo Group']);
-        $this->assertDatabaseHas('companies', ['company_code' => 'NWD-001', 'name' => 'Northwind Documents Ltd']);
-        $this->assertDatabaseHas('companies', ['company_code' => 'CON-001', 'name' => 'Contoso Records Pvt Ltd']);
-        $this->assertGreaterThanOrEqual(4, Office::whereIn('name', ['Head Office', 'Regional Office'])->count());
-        $this->assertGreaterThanOrEqual(24, Department::count());
-        $this->assertGreaterThanOrEqual(48, SubDepartment::count());
+        $organization = Organization::where('org_code', 'HAMSON')->firstOrFail();
+        $company = Company::where('company_code', 'HAMSON-CO')->firstOrFail();
+        $this->assertSame('A Hamson', $organization->name);
+        $this->assertSame('A Hamson', $company->name);
 
         $expected = [
-            'demo.admin@dms.local' => ['role' => 'Admin', 'scope' => 'all_org', 'permissions' => ['manage_roles', 'manage_organizations', 'approve_files']],
-            'demo.manager@dms.local' => ['role' => 'Manager', 'scope' => 'own_dept', 'permissions' => ['manage_employees', 'approve_files', 'manage_permissions']],
-            'demo.employer@dms.local' => ['role' => 'Employer', 'scope' => 'own_dept', 'permissions' => ['view_files', 'download_files', 'upload_files']],
-            'demo.employee@dms.local' => ['role' => 'Employee', 'scope' => 'own_dept', 'permissions' => ['view_files', 'upload_files', 'manage_folders']],
-            'demo.viewer@dms.local' => ['role' => 'Viewer', 'scope' => 'own_dept', 'permissions' => ['view_files', 'download_files']],
+            'Finance' => ['Accounts', 'Taxation', 'Receivables', 'Treasury', 'Payables'],
+            'Human Resources' => ['Recruitment', 'HR Operations'],
+            'Marketing' => ['Marketing'],
         ];
 
-        foreach ($expected as $email => $profile) {
-            $employee = Employee::where('email', $email)->firstOrFail();
-            $this->assertTrue(Hash::check('Password123!', $employee->password));
-            $this->assertTrue($employee->is_active);
-            $this->assertSame('active', $employee->employment_status);
-            $this->assertNotNull($employee->password_changed_at);
-            $this->assertNull($employee->account_locked_at);
-            $this->assertNull($employee->password_expires_at);
-            $this->assertTrue($employee->roles()->where('role_name', $profile['role'])->exists());
+        foreach ($expected as $departmentName => $subDepartmentNames) {
+            $department = Department::where('name', $departmentName)->firstOrFail();
+            $this->assertSame($subDepartmentNames, SubDepartment::where('department_id', $department->id)->orderBy('id')->pluck('name')->all());
+        }
 
-            foreach ($profile['permissions'] as $permissionName) {
-                $this->assertTrue(
-                    $employee->permissions()
-                        ->where('permission_name', $permissionName)
-                        ->wherePivot('data_scope', $profile['scope'])
-                        ->exists(),
-                    "{$email} should have {$permissionName} with {$profile['scope']} scope."
-                );
+        $root = Folder::whereNull('parent_id')->where('name', 'A Hamson')->firstOrFail();
+        foreach ($expected as $departmentName => $subDepartmentNames) {
+            $departmentFolder = Folder::where('parent_id', $root->id)->where('name', $departmentName)->firstOrFail();
+            foreach ($subDepartmentNames as $subDepartmentName) {
+                Folder::where('parent_id', $departmentFolder->id)->where('name', $subDepartmentName)->firstOrFail();
             }
         }
 
-        $admin = Employee::where('email', 'admin@dms.local')->firstOrFail();
-        $this->assertTrue(Hash::check('Admin@12345', $admin->password));
-        $this->assertTrue($admin->permissions()->wherePivot('data_scope', 'all_org')->exists());
+        $employee = Employee::where('email', 'hamson.accounts.officer@dms.local')->firstOrFail();
+        $accountsFolder = Folder::where('name', 'Accounts')->whereHas('parent', fn ($parent) => $parent->where('name', 'Finance'))->firstOrFail();
+        Folder::where('parent_id', $accountsFolder->id)->where('name', $employee->name)->firstOrFail();
+        $this->assertTrue(Hash::check('Password123!', $employee->password));
+        $this->assertTrue($employee->roles()->where('role_name', 'Employee')->exists());
+        $this->assertFalse($employee->hasPermission('manage_folders'));
+        $this->assertTrue($employee->hasPermission('upload_files'));
     }
 
     public function test_master_data_seeder_is_idempotent(): void
@@ -65,25 +58,66 @@ class MasterDataSeederTest extends TestCase
         $counts = [
             'organizations' => Organization::count(),
             'companies' => Company::count(),
-            'offices' => Office::count(),
             'departments' => Department::count(),
             'sub_departments' => SubDepartment::count(),
+            'folders' => Folder::count(),
             'employees' => Employee::count(),
-            'roles' => Role::count(),
-            'permissions' => Permission::count(),
         ];
 
         $this->seed(MasterDataSeeder::class);
         $this->seed(MasterDataSeeder::class);
 
-        $this->assertSame($counts['organizations'], Organization::count());
-        $this->assertSame($counts['companies'], Company::count());
-        $this->assertSame($counts['offices'], Office::count());
-        $this->assertSame($counts['departments'], Department::count());
-        $this->assertSame($counts['sub_departments'], SubDepartment::count());
-        $this->assertSame($counts['employees'], Employee::count());
-        $this->assertSame($counts['roles'], Role::count());
-        $this->assertSame($counts['permissions'], Permission::count());
+        foreach ($counts as $table => $count) {
+            $this->assertSame($count, match ($table) {
+                'organizations' => Organization::count(),
+                'companies' => Company::count(),
+                'departments' => Department::count(),
+                'sub_departments' => SubDepartment::count(),
+                'folders' => Folder::count(),
+                'employees' => Employee::count(),
+            });
+        }
+    }
+
+    public function test_hierarchy_visibility_matches_access_diagram(): void
+    {
+        $this->seed();
+
+        $root = Folder::whereNull('parent_id')->where('name', 'A Hamson')->firstOrFail();
+        $financeFolder = Folder::where('parent_id', $root->id)->where('name', 'Finance')->firstOrFail();
+        $marketingFolder = Folder::where('parent_id', $root->id)->where('name', 'Marketing')->firstOrFail();
+
+        $admin = Employee::where('email', 'admin@dms.local')->firstOrFail();
+        $companyManager = Employee::where('email', 'hamson.admin@dms.local')->firstOrFail();
+        $financeManager = Employee::where('email', 'hamson.finance.manager@dms.local')->firstOrFail();
+        $accountsOfficer = Employee::where('email', 'hamson.accounts.officer@dms.local')->firstOrFail();
+        $marketingOfficer = Employee::where('email', 'hamson.marketing.officer@dms.local')->firstOrFail();
+
+        $financeFile = $this->makeFile($financeFolder, $accountsOfficer, 'Finance Upload.pdf');
+        $marketingFile = $this->makeFile($marketingFolder, $marketingOfficer, 'Marketing Upload.pdf');
+
+        $this->assertTrue(UserDataScope::canAccessFile($admin, $marketingFile));
+        $this->assertTrue(UserDataScope::canAccessFile($companyManager, $marketingFile));
+        $this->assertTrue(UserDataScope::canAccessFile($financeManager, $financeFile));
+        $this->assertFalse(UserDataScope::canAccessFile($financeManager, $marketingFile));
+        $this->assertFalse(UserDataScope::canAccessFile($accountsOfficer, $marketingFile));
+    }
+
+    private function makeFile(Folder $folder, Employee $uploader, string $name): File
+    {
+        return File::create([
+            'folder_id' => $folder->id,
+            'name' => $name,
+            'file_path' => 'documents/test/'.$name,
+            'file_type' => 'application/pdf',
+            'document_type' => 'PDF',
+            'file_size' => 100,
+            'checksum' => hash('sha256', $name),
+            'version' => 1,
+            'virus_scan_status' => 'clean',
+            'uploaded_by' => $uploader->id,
+            'is_deleted' => false,
+        ]);
     }
     // UI-REDESIGN END
 }

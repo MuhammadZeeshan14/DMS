@@ -46,7 +46,9 @@
     $greeting   = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good evening');
     $user       = auth()->user();
     $canUpload  = $user->hasPermission('upload_files');
-    $canFolders = $user->hasPermission('manage_folders');
+    // UI-REDESIGN START: employee folder creation UI restriction
+    $canFolders = $user->hasPermission('manage_folders') && ! $user->roles->contains('role_name', 'Employee');
+    // UI-REDESIGN END
     // $isAdmin is passed from DashboardController; fall back gracefully
     $isAdmin    = $isAdmin ?? $user->isAdmin();
     // UI-REDESIGN START: dashboard formatting helpers
@@ -69,21 +71,13 @@
         <p>{{ $isAdmin ? "Here's a global overview of the document system." : "Here are your documents and folders." }}</p>
         <div class="welcome-time"><i class="bi bi-clock me-1"></i>{{ now()->format('l, d F Y') }}</div>
     </div>
+    {{-- UI-REDESIGN START: dashboard upload/search moved to My Documents --}}
     <div class="welcome-actions">
-        @if($canUpload)
-        <button class="welcome-btn solid" onclick="openUploadModal()">
-            <i class="bi bi-cloud-upload-fill"></i> Upload File
-        </button>
-        @endif
-        @if($canFolders)
-        <a href="{{ route('folder.create') }}" class="welcome-btn">
-            <i class="bi bi-folder-plus"></i> New Folder
-        </a>
-        @endif
-        <a href="{{ route('search.advanced') }}" class="welcome-btn">
-            <i class="bi bi-search"></i> Search Docs
+        <a href="{{ route('documents.index') }}" class="welcome-btn solid">
+            <i class="bi bi-folder2-open"></i> Open My Documents
         </a>
     </div>
+    {{-- UI-REDESIGN END --}}
 </div>
 {{-- UI-REDESIGN END --}}
 
@@ -154,15 +148,17 @@
         <span class="quick-action-icon">🕐</span>
         <div class="quick-action-label">Recent Files</div>
     </a>
-    <a href="{{ route('search.basic') }}" class="quick-action-card">
+    {{-- UI-REDESIGN START: dashboard search/upload entry points moved to My Documents --}}
+    @if(false)
+    <a href="{{ route('documents.index') }}" class="quick-action-card">
         <span class="quick-action-icon">🔍</span>
         <div class="quick-action-label">Quick Search</div>
     </a>
-    <a href="{{ route('search.advanced') }}" class="quick-action-card">
+    <a href="{{ route('documents.index') }}" class="quick-action-card">
         <span class="quick-action-icon">🔬</span>
         <div class="quick-action-label">Advanced Search</div>
     </a>
-    <a href="{{ route('search.saved') }}" class="quick-action-card">
+    <a href="{{ route('documents.index') }}" class="quick-action-card">
         <span class="quick-action-icon">🔖</span>
         <div class="quick-action-label">Saved Searches</div>
     </a>
@@ -172,6 +168,12 @@
         <div class="quick-action-label">Upload Document</div>
     </a>
     @endif
+    @endif
+    <a href="{{ route('documents.index') }}" class="quick-action-card">
+        <span class="quick-action-icon">📁</span>
+        <div class="quick-action-label">My Documents</div>
+    </a>
+    {{-- UI-REDESIGN END --}}
     @if($isAdmin)
     {{-- Admin-only quick actions --}}
     <a href="{{ route('admin.employees') }}" class="quick-action-card">

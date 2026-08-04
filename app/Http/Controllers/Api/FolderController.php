@@ -87,6 +87,11 @@ class FolderController extends Controller
         }
 
         $user = $request->user();
+        // UI-REDESIGN START: employee folder creation restriction
+        if (!UserDataScope::canCreateFolderIn($user, $parent ?? null)) {
+            abort(403);
+        }
+        // UI-REDESIGN END
         $this->validateCategoryForUser($user, $d['category_id'] ?? null);
         $d['created_by']       = $user->id;
         $d['visibility_scope'] = UserDataScope::capVisibilityForUser(

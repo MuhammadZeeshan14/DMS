@@ -5,6 +5,7 @@ use App\Models\File;
 use App\Models\Folder;
 use App\Services\FolderManagementService;
 use App\Support\UserDataScope;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class DocumentController extends Controller
@@ -12,15 +13,22 @@ class DocumentController extends Controller
     // UI-REDESIGN: recursive folder management service
     public function __construct(private FolderManagementService $folderService) {}
 
-    public function index()
+    public function index(Request $request)
     {
         $user = Auth::user();
 
-        $folders = UserDataScope::rootFolders($user)
+        // UI-REDESIGN START: employee-accessible folder entry points
+        $visibleFolderEntries = UserDataScope::folders($user)
             // UI-REDESIGN: load folder categories for document library badges
             ->with('category')
             ->withCount(['children as sub_folder_count' => fn ($q) => $q->where('is_deleted', false)])
-            ->get()
+            ->orderBy('name')
+            ->get();
+
+        $visibleFolderIds = $visibleFolderEntries->modelKeys();
+        $folders = $visibleFolderEntries
+            ->filter(fn ($folder) => ! $folder->parent_id || ! in_array($folder->parent_id, $visibleFolderIds, true))
+            ->values()
             ->map(function ($folder) use ($user) {
                 // UI-REDESIGN START: recursive root folder summary
                 $descendantIds = array_merge([$folder->id], $folder->getAllDescendantIds());
@@ -32,6 +40,7 @@ class DocumentController extends Controller
                 // UI-REDESIGN END
                 return $folder;
             });
+        // UI-REDESIGN END
 
         // UI-REDESIGN START: favorite folder workspace summary
         $favoriteFolders = UserDataScope::folders($user)
@@ -46,12 +55,65 @@ class DocumentController extends Controller
             'files'   => UserDataScope::files($user)->count(),
         ];
 
+        // UI-REDESIGN START: My Documents metadata and OCR scoped search
+        $documentSearchFilters = $request->only([
+            'title',
+            'keywords',
+            'document_number',
+            'description',
+            'classification',
+            'status',
+            'remarks',
+            'ocr_text',
+            'date_from',
+            'date_to',
+        ]);
+        $documentSearchFilters = array_filter($documentSearchFilters, fn ($value) => trim((string) $value) !== '');
+        $documentSearchTerm = trim(implode(' ', array_values(array_intersect_key($documentSearchFilters, array_flip(['title', 'keywords', 'document_number'])))));
+        $documentSearchResults = null;
+        if ($documentSearchFilters !== []) {
+            $documentSearchResults = UserDataScope::files($user)
+                ->with(['folder', 'uploadedBy', 'metadata'])
+                ->when($request->filled('title'), fn ($query) => $query->where('name', 'like', '%'.$request->query('title').'%'))
+                ->when($request->filled('keywords'), function ($query) use ($request) {
+                    $term = $request->query('keywords');
+                    $query->whereHas('metadata', fn ($metadata) =>
+                        $metadata->whereIn('meta_key', ['tags', 'keywords'])
+                            ->where('meta_value', 'like', "%{$term}%")
+                    );
+                })
+                ->when($request->filled('document_number'), fn ($query) => $query->whereHas('metadata', fn ($metadata) =>
+                    $metadata->where('meta_key', 'document_number')->where('meta_value', 'like', '%'.$request->query('document_number').'%')
+                ))
+                ->when($request->filled('description'), fn ($query) => $query->whereHas('metadata', fn ($metadata) =>
+                    $metadata->where('meta_key', 'description')->where('meta_value', 'like', '%'.$request->query('description').'%')
+                ))
+                ->when($request->filled('classification'), fn ($query) => $query->whereHas('metadata', fn ($metadata) =>
+                    $metadata->where('meta_key', 'classification')->where('meta_value', $request->query('classification'))
+                ))
+                ->when($request->filled('status'), fn ($query) => $query->whereHas('metadata', fn ($metadata) =>
+                    $metadata->where('meta_key', 'status')->where('meta_value', $request->query('status'))
+                ))
+                ->when($request->filled('remarks'), fn ($query) => $query->whereHas('metadata', fn ($metadata) =>
+                    $metadata->where('meta_key', 'remarks')->where('meta_value', 'like', '%'.$request->query('remarks').'%')
+                ))
+                ->when($request->filled('ocr_text'), fn ($query) => $query->whereHas('metadata', fn ($metadata) =>
+                    $metadata->where('meta_key', 'ocr_text')->where('meta_value', 'like', '%'.$request->query('ocr_text').'%')
+                ))
+                ->when($request->filled('date_from'), fn ($query) => $query->whereDate('created_at', '>=', $request->query('date_from')))
+                ->when($request->filled('date_to'), fn ($query) => $query->whereDate('created_at', '<=', $request->query('date_to')))
+                ->orderByDesc('created_at')
+                ->paginate(10, ['*'], 'documents_page')
+                ->withQueryString();
+        }
+        // UI-REDESIGN END
+
         $sidebarFolders = UserDataScope::rootFolders($user)
             ->select('id', 'name', 'color')
             ->limit(10)
             ->get();
 
-        return view('documents.index', compact('folders', 'favoriteFolders', 'totals', 'sidebarFolders'));
+        return view('documents.index', compact('folders', 'favoriteFolders', 'totals', 'sidebarFolders', 'documentSearchTerm', 'documentSearchResults', 'documentSearchFilters'));
     }
 
     public function show(Folder $folder)

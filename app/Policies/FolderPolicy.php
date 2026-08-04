@@ -18,25 +18,23 @@ class FolderPolicy
 
     public function create(Employee $e): bool
     {
-        return $e->hasPermission('manage_folders');
+        // UI-REDESIGN START: employee folder creation restriction
+        return $e->hasPermission('manage_folders') && !$e->roles()->where('role_name', 'Employee')->exists();
+        // UI-REDESIGN END
     }
 
     public function update(Employee $e, Folder $f): bool
     {
-        if (!$e->hasPermission('manage_folders') || !UserDataScope::canAccessFolder($e, $f)) {
-            return false;
-        }
-
-        return $e->isAdmin() || (int) $f->created_by === (int) $e->id || $f->employeeCanAccess($e->id, 'edit');
+        // UI-REDESIGN START: hierarchy folder management guard
+        return UserDataScope::canManageFolder($e, $f, 'edit');
+        // UI-REDESIGN END
     }
 
     public function delete(Employee $e, Folder $f): bool
     {
-        if (!$e->hasPermission('manage_folders') || !UserDataScope::canAccessFolder($e, $f)) {
-            return false;
-        }
-
-        return $e->isAdmin() || (int) $f->created_by === (int) $e->id || $f->employeeCanAccess($e->id, 'admin');
+        // UI-REDESIGN START: hierarchy folder management guard
+        return UserDataScope::canManageFolder($e, $f, 'admin');
+        // UI-REDESIGN END
     }
 
     public function move(Employee $e, Folder $f): bool
@@ -47,7 +45,7 @@ class FolderPolicy
     // UI-REDESIGN START: folder copy, sharing, and favorite abilities
     public function copy(Employee $e, Folder $f): bool
     {
-        return $e->hasPermission('manage_folders') && $this->view($e, $f);
+        return UserDataScope::canManageFolder($e, $f, 'edit');
     }
 
     public function share(Employee $e, Folder $f): bool

@@ -59,7 +59,7 @@ class OcrAndExtractionTest extends TestCase
         $this->assertStringContainsString('Searchable OCR alpha content', SearchIndex::where('file_id', $file->id)->value('searchable_text'));
 
         $this->actingAs($this->admin, 'sanctum')
-            ->get('/search/advanced?keywords=alpha&include_ocr=1')
+            ->get(route('documents.index', ['ocr_text' => 'alpha']))
             ->assertOk()
             ->assertSee('Text Policy');
     }
